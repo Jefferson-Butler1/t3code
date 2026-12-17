@@ -146,16 +146,17 @@ jobs:
       - name: Install desktop and verification dependencies
         if: steps.prepare.outputs.changed == 'true'
         working-directory: source
-        run: vp install --frozen-lockfile --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts... --filter=./oxlint-plugin-t3code
+        run: vp install --frozen-lockfile
 
       - name: Verify the patches against current upstream
         if: steps.prepare.outputs.changed == 'true'
         working-directory: source
         run: |
           set -euo pipefail
-          (cd apps/web && vp run typecheck)
-          (cd apps/desktop && vp run typecheck)
-          vp lint apps/web/src/components/ChatView.tsx scripts/build-desktop-artifact.ts
+          upstream=$(jq -r .upstream_commit .fork-build.json)
+          # Upstream's check:changed core: format, lint, types and the Effect rules on the patched files.
+          git diff -z --name-only --diff-filter=d "$upstream" HEAD -- . ':!.github' ':!.fork-build.json' \
+            | xargs -0 vp exec effect-tsgo vp check --no-error-on-unmatched-pattern
           git diff --exit-code
 
       - name: Cache resource monitor
@@ -364,11 +365,9 @@ jobs:
             git -c core.hooksPath=/dev/null am "$CONTROL/.fork/patches/$name"
           done < "$CONTROL/.fork/series"
           vp install --frozen-lockfile
-          vp -C apps/web run typecheck
-          vp -C apps/desktop run typecheck
-          vp -C apps/mobile run typecheck
-          vp -C apps/desktop run build
-          vp lint apps/web/src/components/ChatView.tsx scripts/build-desktop-artifact.ts
+          git diff -z --name-only --diff-filter=d "$UPSTREAM_TAG" HEAD \
+            | xargs -0 vp exec effect-tsgo vp check --no-error-on-unmatched-pattern
+          vp run build:desktop
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - name: Land the repair and rebuild

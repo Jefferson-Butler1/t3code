@@ -27,15 +27,10 @@ Upstream lint rules apply to code the patch adds. Fix violations in the lines a 
 
 ## Checks
 
-Run all of these on the fully patched tree. All must pass. Paths are relative to your scratch checkout, so prefix them with it (for example `vp -C "$RUNNER_TEMP/source/apps/web" run typecheck`).
+Run all of these on the fully patched tree. All must pass. Run them with `vp -C <your scratch checkout>`, for example `vp -C "$RUNNER_TEMP/source" run build:desktop`.
 
-- `vp -C apps/web run typecheck`
-- `vp -C apps/desktop run typecheck`
-- `vp -C apps/mobile run typecheck`
-- `vp -C packages/contracts run typecheck`
-- `vp -C apps/desktop run build`
-- `vp lint apps/web/src/components/ChatView.tsx scripts/build-desktop-artifact.ts`
-- `vp fmt --check` on every file the series changes
+- `vp exec effect-tsgo vp check --no-error-on-unmatched-pattern <files>`, listing every file the series changes (`git -C <checkout> diff --name-only $UPSTREAM_TAG HEAD`). It checks format, lint, types and the Effect rules. Plain `vp lint` and `vp check` fail upstream with an unknown `effecttsgo` plugin.
+- `vp run build:desktop`
 - `vp -C <app> test run <files>` for the test files next to every source file you edited during conflict resolution, with paths relative to that app.
 
 Finally, prove the series replays: apply every patch from `$CONTROL/.fork/patches` in `series` order to a fresh checkout of `$UPSTREAM_TAG` with plain `git am`. Confirm the result is the tree you checked.
