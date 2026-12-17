@@ -1,6 +1,6 @@
-From 2a3482907f77dee0631590b1b048f69cdd2d8f15 Mon Sep 17 00:00:00 2001
+From 1a7b67a6400eaad661723710a335ab4b30c342d7 Mon Sep 17 00:00:00 2001
 From: Jefferson-Butler1 <jefferson.butler@icloud.com>
-Date: Thu, 15 Oct 2026 11:58:36 -0700
+Date: Thu, 17 Dec 2026 15:50:21 -0800
 Subject: [PATCH] feat(web,mobile): order the inbox oldest first
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -12,48 +12,70 @@ top, so threads waiting longest sank to the bottom. An Inbox order setting
 them oldest first, working the inbox as a queue.
 ---
  apps/mobile/src/features/home/HomeScreen.tsx  |  2 +
- .../settings/ThreadSettingsSections.tsx       | 18 +++++-
- .../threads/ThreadArrangementSheet.tsx        |  6 +-
+ .../settings/ThreadSettingsSections.tsx       | 15 ++++-
+ .../threads/ThreadArrangementSheet.tsx        | 20 ++++++-
  .../threads/ThreadNavigationSidebar.tsx       |  2 +
- .../src/features/threads/threadListV2.ts      | 10 ++-
- .../use-thread-list-v2-shelf-preferences.ts   |  3 +
- .../features/threads/useThreadListV2.test.tsx |  1 +
- .../src/features/threads/useThreadListV2.ts   |  5 +-
+ .../mobile/src/features/threads/threadList.ts |  4 +-
+ .../use-thread-list-shelf-preferences.ts      |  3 +
+ .../features/threads/useThreadList.test.tsx   |  3 +
+ .../src/features/threads/useThreadList.ts     |  5 +-
+ apps/mobile/src/i18n/translations/de.json     |  1 +
+ apps/mobile/src/i18n/translations/en.json     |  1 +
+ apps/mobile/src/i18n/translations/es.json     |  1 +
+ apps/mobile/src/i18n/translations/fr.json     |  1 +
+ apps/mobile/src/i18n/translations/ja.json     |  1 +
+ apps/mobile/src/i18n/translations/ko.json     |  1 +
+ apps/mobile/src/i18n/translations/pl.json     |  1 +
+ apps/mobile/src/i18n/translations/pt-BR.json  |  1 +
+ apps/mobile/src/i18n/translations/ru.json     |  1 +
+ apps/mobile/src/i18n/translations/sv.json     |  1 +
+ apps/mobile/src/i18n/translations/zh.json     |  1 +
  .../src/persistence/mobile-preferences.ts     |  7 +++
- apps/web/src/components/Sidebar.logic.test.ts | 34 ++++++-----
- apps/web/src/components/Sidebar.tsx           | 15 ++++-
- .../components/settings/SettingsPanels.tsx    | 61 ++++++++++++++++++-
+ apps/web/src/components/Sidebar.tsx           | 11 ++++
+ .../components/settings/SettingsPanels.tsx    | 57 +++++++++++++++++++
  .../src/components/settings/settingsSearch.ts |  6 ++
- .../src/state/threadInbox.test.ts             | 31 ++++++++--
+ apps/web/src/i18n/translations/de.json        |  4 ++
+ apps/web/src/i18n/translations/en.json        |  4 ++
+ apps/web/src/i18n/translations/es.json        |  4 ++
+ apps/web/src/i18n/translations/fr.json        |  4 ++
+ apps/web/src/i18n/translations/ja.json        |  4 ++
+ apps/web/src/i18n/translations/ko.json        |  4 ++
+ apps/web/src/i18n/translations/pl.json        |  4 ++
+ apps/web/src/i18n/translations/pt-BR.json     |  4 ++
+ apps/web/src/i18n/translations/ru.json        |  4 ++
+ apps/web/src/i18n/translations/sv.json        |  4 ++
+ apps/web/src/i18n/translations/zh.json        |  4 ++
+ .../src/state/threadInbox.test.ts             | 14 +++++
  .../client-runtime/src/state/threadInbox.ts   |  7 ++-
- packages/contracts/src/settings.ts            |  9 +++
- 16 files changed, 183 insertions(+), 34 deletions(-)
+ .../client-runtime/src/state/threadList.ts    | 15 ++++-
+ packages/contracts/src/settings.ts            |  8 +++
+ 38 files changed, 225 insertions(+), 9 deletions(-)
 
 diff --git a/apps/mobile/src/features/home/HomeScreen.tsx b/apps/mobile/src/features/home/HomeScreen.tsx
-index d39bb1381b..f843eba71d 100644
+index ebfdb235631..00cc35a2f80 100644
 --- a/apps/mobile/src/features/home/HomeScreen.tsx
 +++ b/apps/mobile/src/features/home/HomeScreen.tsx
-@@ -434,6 +434,7 @@ export function HomeScreen(props: HomeScreenProps) {
-     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
-   const {
-     loaded: shelfPreferencesLoaded,
-+    inboxSortOrder,
+@@ -478,6 +478,7 @@ export function HomeScreen(props: HomeScreenProps) {
      settledShelfExpanded,
      snoozedShelfExpanded,
      workingShelfEnabled,
-@@ -481,6 +482,7 @@ export function HomeScreen(props: HomeScreenProps) {
++    inboxSortOrder,
+     workingShelfExpanded,
+     boringSidebarEnabled,
+     collapsedProjectFolderKeys,
+@@ -550,6 +551,7 @@ export function HomeScreen(props: HomeScreenProps) {
+     pendingOrder,
      shelfPreferencesLoaded,
      workingShelfEnabled,
-     workingShelfExpanded,
 +    inboxSortOrder,
+     workingShelfExpanded,
+     projectFolders,
      snoozedShelfExpanded,
-     settledShelfExpanded,
-     selectedThreadKey,
 diff --git a/apps/mobile/src/features/settings/ThreadSettingsSections.tsx b/apps/mobile/src/features/settings/ThreadSettingsSections.tsx
-index 41600619b3..dc6da07b7e 100644
+index c7d53cab915..f4c9c2706d0 100644
 --- a/apps/mobile/src/features/settings/ThreadSettingsSections.tsx
 +++ b/apps/mobile/src/features/settings/ThreadSettingsSections.tsx
-@@ -199,6 +199,8 @@ export function WorkingSectionSettings() {
+@@ -308,6 +308,8 @@ export function WorkingSectionSettings() {
    const preferences = useAtomValue(mobilePreferencesAtom);
    const workingShelfEnabled =
      AsyncResult.isSuccess(preferences) && preferences.value.workingShelfEnabled !== false;
@@ -62,119 +84,128 @@ index 41600619b3..dc6da07b7e 100644
  
    return (
      <View className="gap-3">
-@@ -209,11 +211,21 @@ export function WorkingSectionSettings() {
-           value={workingShelfEnabled}
-           onValueChange={(value) => savePreferences({ workingShelfEnabled: value })}
+@@ -320,13 +322,24 @@ export function WorkingSectionSettings() {
+             void savePreferences({ workingShelfEnabled: value });
+           }}
          />
 +        {workingShelfEnabled ? (
 +          <SettingsSwitchRow
 +            icon="arrow.down"
-+            label="Oldest first"
++            label={gt`Oldest first`}
 +            value={inboxOldestFirst}
-+            onValueChange={(value) =>
-+              savePreferences({ inboxSortOrder: value ? "oldest_first" : "newest_first" })
-+            }
++            onValueChange={(value) => {
++              void savePreferences({ inboxSortOrder: value ? "oldest_first" : "newest_first" });
++            }}
 +          />
 +        ) : null}
        </SettingsSection>
        <Text className="px-2 text-sm text-foreground-muted">
--        Fold working and monitoring threads into a Working section. They return to the top of the
--        list when they need you. While this is on, active threads are ordered by time and cannot be
--        moved.
-+        Fold working and monitoring threads into a Working section. They return to the list when
-+        they need you. While this is on, active threads are ordered by time and cannot be moved.
-+        Oldest first works the list as a queue.
+         <T>
+           Fold working and monitoring threads into a Working section. They return to the top of the
+           list when they need you. While this is on, active threads are ordered by time and cannot
+           be moved.
+-        </T>
++        </T>{" "}
++        <T>Oldest first lists the longest-waiting thread on top, so the list works as a queue.</T>
        </Text>
      </View>
    );
 diff --git a/apps/mobile/src/features/threads/ThreadArrangementSheet.tsx b/apps/mobile/src/features/threads/ThreadArrangementSheet.tsx
-index 2ebbad6357..61919e370a 100644
+index aab7054a0ba..eab0765ebb9 100644
 --- a/apps/mobile/src/features/threads/ThreadArrangementSheet.tsx
 +++ b/apps/mobile/src/features/threads/ThreadArrangementSheet.tsx
-@@ -177,7 +177,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
-   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
-   const dropBusy = useAtomValue(threadDropBusyAtom);
+@@ -202,7 +202,8 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
+   useLiveThreadRows();
+   const holdingRows = useAtomValue(steadyShellsHoldingAtom);
    const { moveThread } = useThreadListActions();
--  const { workingShelfEnabled } = useThreadListV2ShelfPreferences();
-+  const { inboxSortOrder, workingShelfEnabled } = useThreadListV2ShelfPreferences();
+-  const { workingShelfEnabled, boringSidebarEnabled } = useThreadListShelfPreferences();
++  const { workingShelfEnabled, inboxSortOrder, boringSidebarEnabled } =
++    useThreadListShelfPreferences();
    const now = useThreadListNow(threads);
    const [expanded, setExpanded] = useState({ snoozed: false, settled: false });
-   const [settledVisibleCount, setSettledVisibleCount] = useState(
-@@ -207,12 +207,12 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
-     return {
-       pinned,
-       active: workingShelfEnabled
--        ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt)
-+        ? sortInboxThreadsByReturn(active, inboxSortOrder, threadListInboxReturns.returnedAt)
-         : active,
+   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
+@@ -230,12 +231,25 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
+       active: boringSidebarEnabled
+         ? sortWorkingThreadsBySend(active)
+         : workingShelfEnabled
+-          ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, threads)
++          ? sortInboxThreadsByReturn(
++              active,
++              threadListInboxReturns.returnedAt,
++              threads,
++              inboxSortOrder,
++            )
+           : active,
        snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
        settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),
      };
--  }, [threads, configs, now, queuedThreadKeys, pendingOrder, workingShelfEnabled]);
-+  }, [threads, configs, now, queuedThreadKeys, pendingOrder, inboxSortOrder, workingShelfEnabled]);
+-  }, [threads, now, queuedThreadKeys, pendingOrder, workingShelfEnabled, boringSidebarEnabled]);
++  }, [
++    threads,
++    now,
++    queuedThreadKeys,
++    pendingOrder,
++    workingShelfEnabled,
++    inboxSortOrder,
++    boringSidebarEnabled,
++  ]);
    const listedSettled = sections.settled.filter(olderSettledShelf.isListed);
-   useOlderSettledShelfGrowth(olderSettledShelf, listedSettled);
+   const olderSettledFailed = useOlderSettledShelfGrowth(olderSettledShelf, listedSettled);
    const visibleSettled = listedSettled.slice(0, settledVisibleCount);
 diff --git a/apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx b/apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx
-index 1f0a84a711..89b5e8258d 100644
+index 07964b0fdca..562f6463f35 100644
 --- a/apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx
 +++ b/apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx
-@@ -240,6 +240,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
-     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
-   const {
-     loaded: shelfPreferencesLoaded,
-+    inboxSortOrder,
+@@ -323,6 +323,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
      settledShelfExpanded,
      snoozedShelfExpanded,
      workingShelfEnabled,
-@@ -287,6 +288,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
++    inboxSortOrder,
+     workingShelfExpanded,
+     boringSidebarEnabled,
+     collapsedProjectFolderKeys,
+@@ -394,6 +395,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
+     pendingOrder,
      shelfPreferencesLoaded,
      workingShelfEnabled,
-     workingShelfExpanded,
 +    inboxSortOrder,
+     workingShelfExpanded,
+     projectFolders,
      snoozedShelfExpanded,
-     settledShelfExpanded,
-     selectedThreadKey: props.selectedThreadKey ?? null,
-diff --git a/apps/mobile/src/features/threads/threadListV2.ts b/apps/mobile/src/features/threads/threadListV2.ts
-index 7854f9d7fd..66530b65f5 100644
---- a/apps/mobile/src/features/threads/threadListV2.ts
-+++ b/apps/mobile/src/features/threads/threadListV2.ts
-@@ -29,7 +29,12 @@ import {
+diff --git a/apps/mobile/src/features/threads/threadList.ts b/apps/mobile/src/features/threads/threadList.ts
+index ec09ba8cf0a..382dc8a65bb 100644
+--- a/apps/mobile/src/features/threads/threadList.ts
++++ b/apps/mobile/src/features/threads/threadList.ts
+@@ -61,7 +61,7 @@ import {
+   resolveThreadActivityTimestamp,
    sortPinnedThreadsByOrderKey,
-   sortSettledThreads,
  } from "@t3tools/client-runtime/state/thread-sort";
--import { isListedThreadLineage, type EnvironmentId, type ProjectId } from "@t3tools/contracts";
-+import {
-+  isListedThreadLineage,
-+  type EnvironmentId,
-+  type InboxSortOrder,
-+  type ProjectId,
-+} from "@t3tools/contracts";
+-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
++import type { EnvironmentId, InboxSortOrder, ProjectId } from "@t3tools/contracts";
  import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
- import type { MenuAction } from "@react-native-menu/menu";
  
-@@ -667,6 +672,7 @@ export function buildThreadListV2Items(input: {
-   readonly workingShelfExpanded?: boolean;
+ import type { ThreadListProvider } from "../../state/thread-list-environments";
+@@ -701,6 +701,7 @@ export function buildThreadListItems(input: {
+   readonly projectFolders?: ThreadListProjectFolders | null;
    readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
    readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
 +  readonly inboxSortOrder?: InboxSortOrder;
    readonly snoozedShelfExpanded?: boolean;
    readonly settledShelfExpanded?: boolean;
    readonly selectedThreadKey?: string | null;
-@@ -800,7 +806,7 @@ export function buildThreadListV2Items(input: {
-   }
+@@ -740,6 +741,7 @@ export function buildThreadListItems(input: {
+     sortActiveBySend: projectFolders !== null,
+     isWorking: input.isWorking,
+     inboxReturnAt: input.inboxReturnAt,
++    inboxSortOrder: input.inboxSortOrder,
+     sortSettled: sortSettledThreadsReusingLast,
+   });
  
-   const orderedActive = workingShelfEnabled
--    ? sortInboxThreadsByReturn(active, input.inboxReturnAt)
-+    ? sortInboxThreadsByReturn(active, input.inboxSortOrder ?? "newest_first", input.inboxReturnAt)
-     : applyPendingThreadOrder(sortThreadsForListV2(active), "active", pending);
-   const orderedWorking = sortWorkingThreadsBySend(working);
-   const orderedSnoozed = [...snoozed].sort(
-diff --git a/apps/mobile/src/features/threads/use-thread-list-v2-shelf-preferences.ts b/apps/mobile/src/features/threads/use-thread-list-v2-shelf-preferences.ts
-index 4348908e53..f67490b993 100644
---- a/apps/mobile/src/features/threads/use-thread-list-v2-shelf-preferences.ts
-+++ b/apps/mobile/src/features/threads/use-thread-list-v2-shelf-preferences.ts
-@@ -12,6 +12,8 @@ export function useThreadListV2ShelfPreferences() {
+diff --git a/apps/mobile/src/features/threads/use-thread-list-shelf-preferences.ts b/apps/mobile/src/features/threads/use-thread-list-shelf-preferences.ts
+index fae1969b628..48725b56ccf 100644
+--- a/apps/mobile/src/features/threads/use-thread-list-shelf-preferences.ts
++++ b/apps/mobile/src/features/threads/use-thread-list-shelf-preferences.ts
+@@ -16,6 +16,8 @@ export function useThreadListShelfPreferences() {
    const settledShelfExpanded =
      loaded && preferencesResult.value.threadListSettledShelfExpanded === true;
    const workingShelfEnabled = loaded && preferencesResult.value.workingShelfEnabled !== false;
@@ -182,194 +213,272 @@ index 4348908e53..f67490b993 100644
 +    (loaded ? preferencesResult.value.inboxSortOrder : undefined) ?? "newest_first";
    const workingShelfExpanded =
      loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
- 
-@@ -43,6 +45,7 @@ export function useThreadListV2ShelfPreferences() {
- 
-   return {
-     loaded,
-+    inboxSortOrder,
+   const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
+@@ -83,6 +85,7 @@ export function useThreadListShelfPreferences() {
      settledShelfExpanded,
      snoozedShelfExpanded,
      workingShelfEnabled,
-diff --git a/apps/mobile/src/features/threads/useThreadListV2.test.tsx b/apps/mobile/src/features/threads/useThreadListV2.test.tsx
-index 7eac8955ef..df1b75be64 100644
---- a/apps/mobile/src/features/threads/useThreadListV2.test.tsx
-+++ b/apps/mobile/src/features/threads/useThreadListV2.test.tsx
-@@ -57,6 +57,7 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
++    inboxSortOrder,
+     workingShelfExpanded,
+     boringSidebarEnabled,
+     collapsedProjectFolderKeys,
+diff --git a/apps/mobile/src/features/threads/useThreadList.test.tsx b/apps/mobile/src/features/threads/useThreadList.test.tsx
+index 566facb75bf..e88b42ab78a 100644
+--- a/apps/mobile/src/features/threads/useThreadList.test.tsx
++++ b/apps/mobile/src/features/threads/useThreadList.test.tsx
+@@ -60,6 +60,7 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
+     pendingOrder: null,
      shelfPreferencesLoaded: true,
      workingShelfEnabled: true,
-     workingShelfExpanded: false,
 +    inboxSortOrder: "newest_first",
+     workingShelfExpanded: false,
      snoozedShelfExpanded: false,
      settledShelfExpanded: true,
-     selectedThreadKey: null,
-diff --git a/apps/mobile/src/features/threads/useThreadListV2.ts b/apps/mobile/src/features/threads/useThreadListV2.ts
-index fcf1048d2b..a5ad154212 100644
---- a/apps/mobile/src/features/threads/useThreadListV2.ts
-+++ b/apps/mobile/src/features/threads/useThreadListV2.ts
-@@ -1,5 +1,5 @@
- import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
+@@ -342,6 +343,7 @@ it("keeps list layout, resolvers, and unaffected rows stable across 12 hosts bec
+       pendingOrder: null,
+       shelfPreferencesLoaded: true,
+       workingShelfEnabled: props.workingShelfEnabled,
++      inboxSortOrder: "newest_first",
+       workingShelfExpanded: false,
+       snoozedShelfExpanded: false,
+       settledShelfExpanded: false,
+@@ -547,6 +549,7 @@ it("computes per-row reorderSupported accurately across single pinned, active, s
+       pendingOrder: null,
+       shelfPreferencesLoaded: true,
+       workingShelfEnabled: props.workingShelfEnabled,
++      inboxSortOrder: "newest_first",
+       workingShelfExpanded: false,
+       snoozedShelfExpanded: true,
+       settledShelfExpanded: true,
+diff --git a/apps/mobile/src/features/threads/useThreadList.ts b/apps/mobile/src/features/threads/useThreadList.ts
+index 086b60be81b..867f075f2e5 100644
+--- a/apps/mobile/src/features/threads/useThreadList.ts
++++ b/apps/mobile/src/features/threads/useThreadList.ts
+@@ -12,7 +12,7 @@ import {
+   resolveOlderSettledScopes,
+   type ThreadListProjectFolders,
+ } from "@t3tools/client-runtime/state/thread-list";
 -import type { EnvironmentId } from "@t3tools/contracts";
 +import type { EnvironmentId, InboxSortOrder } from "@t3tools/contracts";
- import { useMemo, useSyncExternalStore } from "react";
- 
- import { scopedProjectKey } from "../../lib/scopedEntities";
-@@ -62,6 +62,7 @@ export function useThreadListV2(input: {
+ import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+ import { useLocale, useMessages } from "gt-react-native";
+ import { useMemo, useState, useSyncExternalStore } from "react";
+@@ -185,6 +185,7 @@ export function useThreadList(input: {
    readonly shelfPreferencesLoaded: boolean;
+   readonly toggledGroupKeys?: ReadonlySet<string>;
    readonly workingShelfEnabled: boolean;
-   readonly workingShelfExpanded: boolean;
 +  readonly inboxSortOrder: InboxSortOrder;
+   readonly workingShelfExpanded: boolean;
+   readonly projectFolders?: ThreadListProjectFolders | null;
    readonly snoozedShelfExpanded: boolean;
-   readonly settledShelfExpanded: boolean;
-   readonly selectedThreadKey: string | null;
-@@ -148,6 +149,7 @@ export function useThreadListV2(input: {
+@@ -307,6 +308,7 @@ export function useThreadList(input: {
+         settledLimit: input.settledLimit,
+         now: layoutTime,
          workingShelfEnabled,
-         workingShelfExpanded: input.workingShelfExpanded,
-         inboxReturnAt: inbox.returnedAt,
 +        inboxSortOrder: input.inboxSortOrder,
-         isWorking: inbox.isWorking,
-         snoozedShelfExpanded: input.snoozedShelfExpanded,
-         settledShelfExpanded: input.settledShelfExpanded,
-@@ -180,6 +182,7 @@ export function useThreadListV2(input: {
+         workingShelfExpanded: input.workingShelfExpanded,
+         projectFolders,
+         inboxReturnAt: inbox.returnedAt,
+@@ -341,6 +343,7 @@ export function useThreadList(input: {
+       input.settledLimit,
+       layoutTime,
        workingShelfEnabled,
-       input.workingShelfExpanded,
-       inbox.returnedAt,
 +      input.inboxSortOrder,
-       inbox.isWorking,
-       input.snoozedShelfExpanded,
-       input.settledShelfExpanded,
+       input.workingShelfExpanded,
+       projectFolders,
+       inbox.returnedAt,
+diff --git a/apps/mobile/src/i18n/translations/de.json b/apps/mobile/src/i18n/translations/de.json
+index 030c385c9e5..8750a277fab 100644
+--- a/apps/mobile/src/i18n/translations/de.json
++++ b/apps/mobile/src/i18n/translations/de.json
+@@ -2262,6 +2262,7 @@
+   "bf9237df788d3b3c": "Nach Archivierungsdatum sortieren",
+   "d17f0d32825215a6": "Neueste zuerst",
+   "fec209115d4b4c5c": "Älteste zuerst",
++  "51d8faca734973ea": "Älteste zuerst zeigt den am längsten wartenden Thread oben, sodass die Liste wie eine Warteschlange funktioniert.",
+   "a1cf50ddc345b7f3": "Archivierte Threads durchsuchen",
+   "e154e0a9b4ab10a2": "Nicht alle Archive konnten geladen werden",
+   "92d9cb431bc349b7": "Archiv wird geladen...",
+diff --git a/apps/mobile/src/i18n/translations/en.json b/apps/mobile/src/i18n/translations/en.json
+index 822eff61a01..a1890f7504b 100644
+--- a/apps/mobile/src/i18n/translations/en.json
++++ b/apps/mobile/src/i18n/translations/en.json
+@@ -2276,6 +2276,7 @@
+   "bf9237df788d3b3c": "Sort by archived date",
+   "d17f0d32825215a6": "Newest first",
+   "fec209115d4b4c5c": "Oldest first",
++  "51d8faca734973ea": "Oldest first lists the longest-waiting thread on top, so the list works as a queue.",
+   "a1cf50ddc345b7f3": "Search archived threads",
+   "e154e0a9b4ab10a2": "Could not load every archive",
+   "92d9cb431bc349b7": "Loading archive...",
+diff --git a/apps/mobile/src/i18n/translations/es.json b/apps/mobile/src/i18n/translations/es.json
+index a8443945707..135c1c3e135 100644
+--- a/apps/mobile/src/i18n/translations/es.json
++++ b/apps/mobile/src/i18n/translations/es.json
+@@ -2294,6 +2294,7 @@
+   "bf9237df788d3b3c": "Ordenar por fecha de archivo",
+   "d17f0d32825215a6": "Más recientes primero",
+   "fec209115d4b4c5c": "Más antiguas primero",
++  "51d8faca734973ea": "Primero los más antiguos muestra arriba el hilo que más ha esperado, así la lista funciona como una cola.",
+   "a1cf50ddc345b7f3": "Buscar hilos archivados",
+   "e154e0a9b4ab10a2": "No se pudieron cargar todos los archivados",
+   "92d9cb431bc349b7": "Cargando archivados...",
+diff --git a/apps/mobile/src/i18n/translations/fr.json b/apps/mobile/src/i18n/translations/fr.json
+index 594392671a9..8b04e0a7cb4 100644
+--- a/apps/mobile/src/i18n/translations/fr.json
++++ b/apps/mobile/src/i18n/translations/fr.json
+@@ -2307,6 +2307,7 @@
+   "bf9237df788d3b3c": "Trier par date d’archivage",
+   "d17f0d32825215a6": "Plus récentes d’abord",
+   "fec209115d4b4c5c": "Plus anciennes d’abord",
++  "51d8faca734973ea": "Les plus anciens d’abord place en haut le fil qui attend depuis le plus longtemps, la liste fonctionne alors comme une file d’attente.",
+   "a1cf50ddc345b7f3": "Rechercher dans les fils archivés",
+   "e154e0a9b4ab10a2": "Impossible de charger toutes les archives",
+   "92d9cb431bc349b7": "Chargement des archives...",
+diff --git a/apps/mobile/src/i18n/translations/ja.json b/apps/mobile/src/i18n/translations/ja.json
+index e695ccc1a8e..b77503ecc3c 100644
+--- a/apps/mobile/src/i18n/translations/ja.json
++++ b/apps/mobile/src/i18n/translations/ja.json
+@@ -2197,6 +2197,7 @@
+   "bf9237df788d3b3c": "アーカイブした日付で並べ替え",
+   "d17f0d32825215a6": "新しい順",
+   "fec209115d4b4c5c": "古い順",
++  "51d8faca734973ea": "古い順にすると、最も長く待っているスレッドが一番上になり、リストをキューとして使えます。",
+   "a1cf50ddc345b7f3": "アーカイブ済みのスレッドを検索",
+   "e154e0a9b4ab10a2": "一部のアーカイブを読み込めませんでした",
+   "92d9cb431bc349b7": "アーカイブを読み込んでいます...",
+diff --git a/apps/mobile/src/i18n/translations/ko.json b/apps/mobile/src/i18n/translations/ko.json
+index 3b9858e2364..0775c1be0fe 100644
+--- a/apps/mobile/src/i18n/translations/ko.json
++++ b/apps/mobile/src/i18n/translations/ko.json
+@@ -2230,6 +2230,7 @@
+   "bf9237df788d3b3c": "보관 날짜순 정렬",
+   "d17f0d32825215a6": "최신순",
+   "fec209115d4b4c5c": "오래된순",
++  "51d8faca734973ea": "오래된 순은 가장 오래 기다린 스레드를 맨 위에 표시해 목록을 대기열처럼 처리합니다.",
+   "a1cf50ddc345b7f3": "보관된 스레드 검색",
+   "e154e0a9b4ab10a2": "일부 보관함을 불러올 수 없습니다",
+   "92d9cb431bc349b7": "보관함 불러오는 중...",
+diff --git a/apps/mobile/src/i18n/translations/pl.json b/apps/mobile/src/i18n/translations/pl.json
+index a19cd00c2d3..c5d7c4d8a7c 100644
+--- a/apps/mobile/src/i18n/translations/pl.json
++++ b/apps/mobile/src/i18n/translations/pl.json
+@@ -2409,6 +2409,7 @@
+   "bf9237df788d3b3c": "Sortuj po dacie archiwizacji",
+   "d17f0d32825215a6": "Najpierw najnowsze",
+   "fec209115d4b4c5c": "Najpierw najstarsze",
++  "51d8faca734973ea": "Najstarsze najpierw pokazuje na górze wątek, który czeka najdłużej, więc lista działa jak kolejka.",
+   "a1cf50ddc345b7f3": "Przeszukaj zarchiwizowane wątki",
+   "e154e0a9b4ab10a2": "Nie udało się wczytać wszystkich archiwów",
+   "92d9cb431bc349b7": "Ładowanie archiwum...",
+diff --git a/apps/mobile/src/i18n/translations/pt-BR.json b/apps/mobile/src/i18n/translations/pt-BR.json
+index ffacdf3c645..31875b0574d 100644
+--- a/apps/mobile/src/i18n/translations/pt-BR.json
++++ b/apps/mobile/src/i18n/translations/pt-BR.json
+@@ -2302,6 +2302,7 @@
+   "bf9237df788d3b3c": "Ordenar por data de arquivamento",
+   "d17f0d32825215a6": "Mais recentes primeiro",
+   "fec209115d4b4c5c": "Mais antigos primeiro",
++  "51d8faca734973ea": "Mais antigos primeiro mostra no topo o thread que espera há mais tempo, então a lista funciona como uma fila.",
+   "a1cf50ddc345b7f3": "Pesquisar threads arquivadas",
+   "e154e0a9b4ab10a2": "Não foi possível carregar todos os arquivos",
+   "92d9cb431bc349b7": "Carregando arquivados...",
+diff --git a/apps/mobile/src/i18n/translations/ru.json b/apps/mobile/src/i18n/translations/ru.json
+index 0067403fa5a..204cbeb82f1 100644
+--- a/apps/mobile/src/i18n/translations/ru.json
++++ b/apps/mobile/src/i18n/translations/ru.json
+@@ -2362,6 +2362,7 @@
+   "bf9237df788d3b3c": "Сортировать по дате архивации",
+   "d17f0d32825215a6": "Сначала новые",
+   "fec209115d4b4c5c": "Сначала старые",
++  "51d8faca734973ea": "Сначала старые показывает сверху тред, который ждёт дольше всех, и список работает как очередь.",
+   "a1cf50ddc345b7f3": "Поиск архивных тредов",
+   "e154e0a9b4ab10a2": "Не удалось загрузить все архивы",
+   "92d9cb431bc349b7": "Загрузка архива...",
+diff --git a/apps/mobile/src/i18n/translations/sv.json b/apps/mobile/src/i18n/translations/sv.json
+index 615de05cb94..0d12f9a0c23 100644
+--- a/apps/mobile/src/i18n/translations/sv.json
++++ b/apps/mobile/src/i18n/translations/sv.json
+@@ -2284,6 +2284,7 @@
+   "bf9237df788d3b3c": "Sortera efter arkiveringsdatum",
+   "d17f0d32825215a6": "Nyaste först",
+   "fec209115d4b4c5c": "Äldsta först",
++  "51d8faca734973ea": "Äldst först visar tråden som väntat längst överst, så listan fungerar som en kö.",
+   "a1cf50ddc345b7f3": "Sök arkiverade trådar",
+   "e154e0a9b4ab10a2": "Kunde inte läsa in alla arkiv",
+   "92d9cb431bc349b7": "Läser in arkivet...",
+diff --git a/apps/mobile/src/i18n/translations/zh.json b/apps/mobile/src/i18n/translations/zh.json
+index c879fdcc541..7d5c288939d 100644
+--- a/apps/mobile/src/i18n/translations/zh.json
++++ b/apps/mobile/src/i18n/translations/zh.json
+@@ -2197,6 +2197,7 @@
+   "bf9237df788d3b3c": "按归档日期排序",
+   "d17f0d32825215a6": "最新在前",
+   "fec209115d4b4c5c": "最早在前",
++  "51d8faca734973ea": "最早优先会把等待最久的线程放在最上面，让列表像队列一样处理。",
+   "a1cf50ddc345b7f3": "搜索已归档的会话",
+   "e154e0a9b4ab10a2": "无法加载全部归档",
+   "92d9cb431bc349b7": "正在加载归档...",
 diff --git a/apps/mobile/src/persistence/mobile-preferences.ts b/apps/mobile/src/persistence/mobile-preferences.ts
-index 852d96c608..891b81a50f 100644
+index 81e71d69b89..9eeb32cea14 100644
 --- a/apps/mobile/src/persistence/mobile-preferences.ts
 +++ b/apps/mobile/src/persistence/mobile-preferences.ts
-@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
- import * as Semaphore from "effect/Semaphore";
- import {
-   EnvironmentId,
+@@ -23,6 +23,7 @@ import {
+   IssueListSort,
+   IssueListState,
+   ProjectId,
 +  type InboxSortOrder,
-   PullRequestInvolvement,
-   PullRequestListFilters,
-   PullRequestListState,
-@@ -120,6 +121,8 @@ export interface Preferences {
-   readonly projectGroupingMode?: SidebarProjectGroupingMode;
-   readonly toolCallVisibility?: ToolCallVisibility;
+   type ProviderInstanceId,
+   PullRequestMergeMethod,
+   type SidebarProjectGroupingMode,
+@@ -194,6 +195,8 @@ export interface Preferences {
+   /** When `threadRowLayout` was last set here or by an agent; only newer agent sets apply. */
+   readonly threadRowLayoutSetAt?: string;
    readonly workingShelfEnabled?: boolean;
 +  /** Device-local counterpart of web's `sidebarInboxSortOrder`. */
 +  readonly inboxSortOrder?: InboxSortOrder;
-   readonly useLastProjectForNewThreads?: boolean;
-   readonly lastThreadProject?: typeof ThreadProject.Type;
-   readonly modelFavorites?: ReadonlyArray<{
-@@ -205,6 +208,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
-     projectGroupingMode?: SidebarProjectGroupingMode;
-     toolCallVisibility?: ToolCallVisibility;
+   readonly boringSidebarEnabled?: boolean;
+   /** Set once the Labs page's unstable-features warning is accepted. */
+   readonly labsWarningAccepted?: boolean;
+@@ -312,6 +315,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
+     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
+     threadRowLayoutSetAt?: string;
      workingShelfEnabled?: boolean;
 +    inboxSortOrder?: InboxSortOrder;
-     useLastProjectForNewThreads?: boolean;
-     lastThreadProject?: typeof ThreadProject.Type;
-     modelFavorites?: Preferences["modelFavorites"];
-@@ -334,6 +338,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
+     boringSidebarEnabled?: boolean;
+     labsWarningAccepted?: boolean;
+     workflowQuestionKind?: string;
+@@ -520,6 +524,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
    if (typeof parsed.workingShelfEnabled === "boolean") {
      preferences.workingShelfEnabled = parsed.workingShelfEnabled;
    }
 +  if (parsed.inboxSortOrder === "newest_first" || parsed.inboxSortOrder === "oldest_first") {
 +    preferences.inboxSortOrder = parsed.inboxSortOrder;
 +  }
-   if (typeof parsed.useLastProjectForNewThreads === "boolean") {
-     preferences.useLastProjectForNewThreads = parsed.useLastProjectForNewThreads;
+   if (typeof parsed.boringSidebarEnabled === "boolean") {
+     preferences.boringSidebarEnabled = parsed.boringSidebarEnabled;
    }
-diff --git a/apps/web/src/components/Sidebar.logic.test.ts b/apps/web/src/components/Sidebar.logic.test.ts
-index 0e3f47b7f9..08fa14e78a 100644
---- a/apps/web/src/components/Sidebar.logic.test.ts
-+++ b/apps/web/src/components/Sidebar.logic.test.ts
-@@ -1045,17 +1045,20 @@ describe("Working shelf (beta)", () => {
-     });
- 
-     it("puts the thread that finished last on top, whatever its age", () => {
--      const sorted = sortInboxThreadsByReturn([
--        thread("new", { createdAt: "2026-03-09T11:00:00.000Z" }),
--        thread("old-finished-now", {
--          createdAt: "2026-03-01T09:00:00.000Z",
--          completedAt: "2026-03-09T12:00:00.000Z",
--        }),
--        thread("reopened", {
--          createdAt: "2026-03-02T09:00:00.000Z",
--          unsettledAt: "2026-03-09T11:30:00.000Z",
--        }),
--      ]);
-+      const sorted = sortInboxThreadsByReturn(
-+        [
-+          thread("new", { createdAt: "2026-03-09T11:00:00.000Z" }),
-+          thread("old-finished-now", {
-+            createdAt: "2026-03-01T09:00:00.000Z",
-+            completedAt: "2026-03-09T12:00:00.000Z",
-+          }),
-+          thread("reopened", {
-+            createdAt: "2026-03-02T09:00:00.000Z",
-+            unsettledAt: "2026-03-09T11:30:00.000Z",
-+          }),
-+        ],
-+        "newest_first",
-+      );
-       expect(sorted.map((entry) => entry.id)).toEqual(["old-finished-now", "reopened", "new"]);
-     });
- 
-@@ -1068,12 +1071,11 @@ describe("Working shelf (beta)", () => {
-         createdAt: "2026-03-09T09:30:00.000Z",
-         completedAt: "2026-03-09T11:00:00.000Z",
-       });
--      expect(sortInboxThreadsByReturn([finished, waiting]).map((entry) => entry.id)).toEqual([
--        "finished",
--        "asks-approval",
--      ]);
-       expect(
--        sortInboxThreadsByReturn([finished, waiting], (entry) =>
-+        sortInboxThreadsByReturn([finished, waiting], "newest_first").map((entry) => entry.id),
-+      ).toEqual(["finished", "asks-approval"]);
-+      expect(
-+        sortInboxThreadsByReturn([finished, waiting], "newest_first", (entry) =>
-           entry === waiting ? Date.parse("2026-03-09T11:05:00.000Z") : undefined,
-         ).map((entry) => entry.id),
-       ).toEqual(["asks-approval", "finished"]);
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 8fa58d8456..e6ef51d269 100644
+index 7f2aefc7bea..6a53a2920d6 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -1,5 +1,6 @@
- import { attachSidebarTree } from "../lib/sidebarTree";
- import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
-+import type { InboxSortOrder } from "@t3tools/contracts/settings";
- import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
+@@ -72,6 +72,7 @@ import {
  import {
-   dropThreadContext,
-@@ -355,6 +356,7 @@ interface SidebarThreadPartitionInput {
+   AuthOrchestrationOperateScope,
+   type ContextMenuSource,
++  type InboxSortOrder,
+   type ScopedThreadRef,
+   type ThreadGroup,
+   type ThreadId,
+@@ -435,6 +436,7 @@ interface SidebarThreadPartitionInput {
+   readonly connectedEnvironmentIds: readonly EnvironmentId[];
+   readonly optimisticDrop: SidebarOptimisticDrop | null;
    readonly workingShelfEnabled: boolean;
++  readonly inboxSortOrder: InboxSortOrder;
    /** Boring mode: folders list active threads by the user's latest message. */
    readonly sortActiveBySend: boolean;
-+  readonly inboxSortOrder: InboxSortOrder;
-   // Snooze wakes, the queued-turn grace and the Working shelf's exit grace depend
-   // on the clock, so the minute tick, the precise snooze-wake tick and the inbox
-   // tracker's expiry version are inputs: a new key repartitions.
-@@ -381,8 +383,10 @@ function resolveDraggedOrders(input: {
-   readonly settledThreads: readonly EnvironmentThreadShell[];
-   readonly activeThreads: readonly EnvironmentThreadShell[];
-   readonly workingShelfEnabled: boolean;
-+  readonly inboxSortOrder: InboxSortOrder;
- }): typeof NO_DRAGGED_ORDERS {
--  const { drag, threadByKey, settledThreads, activeThreads, workingShelfEnabled } = input;
-+  const { drag, threadByKey, settledThreads, activeThreads, workingShelfEnabled, inboxSortOrder } =
-+    input;
-   const thread = threadByKey.get(drag.activeKey);
-   if (thread === undefined) return NO_DRAGGED_ORDERS;
-   const others = (list: readonly EnvironmentThreadShell[]) =>
-@@ -395,6 +399,7 @@ function resolveDraggedOrders(input: {
-     activeOrder: workingShelfEnabled
-       ? sortInboxThreadsByReturn(
-           [...others(activeThreads), applySidebarThreadDrop(thread, "active", drag.occurredAt)],
-+          inboxSortOrder,
-           inboxReturns.returnedAt,
-         ).map(threadShellKey)
-       : undefined,
-@@ -440,6 +445,7 @@ function useSidebarThreads(input: {
+   // Snooze wakes and the Working shelf's exit grace depend on the clock, so the
+@@ -551,6 +553,7 @@ function useSidebarThreads(input: {
    // Folders already separate the work, so boring mode has no Working shelf.
    const workingShelfEnabled =
      useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
@@ -377,60 +486,61 @@ index 8fa58d8456..e6ef51d269 100644
    const inboxReturnsVersion = useSyncExternalStore(
      inboxReturns.subscribe,
      inboxReturns.getSnapshot,
-@@ -484,6 +490,7 @@ function useSidebarThreads(input: {
+@@ -596,6 +599,7 @@ function useSidebarThreads(input: {
+     connectedEnvironmentIds,
      optimisticDrop,
      workingShelfEnabled,
++    inboxSortOrder,
      sortActiveBySend: folderGroups !== null,
-+    inboxSortOrder,
-     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
+     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
    });
- 
-@@ -564,6 +571,7 @@ function useSidebarThreads(input: {
+@@ -684,6 +688,7 @@ function useSidebarThreads(input: {
+   return {
      ...partition,
-     threads,
      workingShelfEnabled,
 +    inboxSortOrder,
-     searchableThreads: [
-       ...pinnedThreads,
-       ...activeThreads,
-@@ -619,6 +627,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+     threads,
+     searchableThreads:
+       optimisticDrop === null
+@@ -743,6 +748,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+     serverConfigs,
      optimisticDrop,
      workingShelfEnabled,
-     sortActiveBySend,
 +    inboxSortOrder,
+     sortActiveBySend,
    } = input;
    const preciseNow = new Date().toISOString();
-   const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent);
-@@ -679,7 +688,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
-   const sortedActive = sortActiveBySend
-     ? sortWorkingThreadsBySend(active)
-     : workingShelfEnabled
--      ? sortInboxThreadsByReturn(active, inboxObservation.returnedAt)
-+      ? sortInboxThreadsByReturn(active, inboxSortOrder, inboxObservation.returnedAt)
-       : sortThreadsForSidebar(active);
-   return {
-     pinnedThreads:
-@@ -1301,6 +1310,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
- 
-   const {
+@@ -757,6 +763,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+     sortActiveBySend,
+     isWorking: inboxObservation.isWorking,
+     inboxReturnAt: inboxObservation.returnedAt,
++    inboxSortOrder,
+     overrideThread:
+       optimisticDrop === null
+         ? undefined
+@@ -1422,6 +1429,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     visibleThreads,
+     inboxReturnAt,
      workingShelfEnabled,
 +    inboxSortOrder,
-     pinnedThreads,
-     draggableThreadKeys,
-     activeReorderableThreadKeys,
-@@ -2037,6 +2047,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-           settledThreads,
-           activeThreads,
-           workingShelfEnabled,
-+          inboxSortOrder,
-         });
-   const sidebarSortingStrategy = createSidebarSortingStrategy({
-     items: sidebarListItems,
+     snoozeNow,
+     searchableThreads,
+     settledVisibleCount,
+@@ -2595,6 +2603,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const planDrop = (activeKey: string, overId: string) => {
+     const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
+     if (target === null) return null;
++    // Drop keys assume newest-first rows, so a reversed inbox would save mirrored places.
++    if (workingShelfEnabled && inboxSortOrder === "oldest_first" && target.section === "active")
++      return null;
+     const outline = groupOutlines.get(activeKey);
+     if (outline) {
+       const pinned = target.section === "pinned";
 diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
-index 95acb62765..ce79a6a731 100644
+index dde04f0f874..c8512c03b43 100644
 --- a/apps/web/src/components/settings/SettingsPanels.tsx
 +++ b/apps/web/src/components/settings/SettingsPanels.tsx
-@@ -18,6 +18,7 @@ import {
+@@ -25,6 +25,7 @@ import {
  import {
    DEFAULT_UNIFIED_SETTINGS,
    type DiffLayout,
@@ -438,7 +548,7 @@ index 95acb62765..ce79a6a731 100644
    MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
    MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
    type ResponseStreamingMode,
-@@ -138,6 +139,12 @@ const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string>
+@@ -164,6 +165,12 @@ const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string>
  };
  const isSidebarProjectSortOrder = Schema.is(SidebarProjectSortOrder);
  
@@ -451,17 +561,17 @@ index 95acb62765..ce79a6a731 100644
  const TIMESTAMP_FORMAT_LABELS = {
    locale: msg("System default"),
    "12-hour": msg("12-hour"),
-@@ -490,6 +497,9 @@ export function useSettingsRestore(onRestored?: () => void) {
+@@ -538,6 +545,9 @@ export function useSettingsRestore(onRestored?: () => void) {
      ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
-       ? ["Working section"]
+       ? [gt`Working section`]
        : []),
 +    ...(settings.sidebarInboxSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarInboxSortOrder
-+      ? ["Inbox order"]
++      ? [gt`Inbox order`]
 +      : []),
      ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
-       ? ["Auto-settle inactive threads"]
+       ? [gt`Auto-settle inactive threads`]
        : []),
-@@ -664,6 +674,7 @@ export function useSettingsRestore(onRestored?: () => void) {
+@@ -744,6 +754,7 @@ export function useSettingsRestore(onRestored?: () => void) {
        sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
        sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
        sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
@@ -469,18 +579,7 @@ index 95acb62765..ce79a6a731 100644
        sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
        sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
        sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
-@@ -882,8 +893,8 @@ export function GeneralSettingsPanel() {
-           {...setting("working-shelf")}
-           description={
-             <T>
--              Fold working and monitoring threads into a Working section. They return to the top of
--              the inbox when they need you. The boring sidebar in Labs has no Working section.
-+              Fold working and monitoring threads into a Working section. They return to the inbox
-+              when they need you. The boring sidebar in Labs has no Working section.
-             </T>
-           }
-           resetAction={
-@@ -909,6 +920,52 @@ export function GeneralSettingsPanel() {
+@@ -1005,6 +1016,52 @@ export function GeneralSettingsPanel() {
              />
            }
          />
@@ -496,7 +595,7 @@ index 95acb62765..ce79a6a731 100644
 +            resetAction={
 +              settings.sidebarInboxSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarInboxSortOrder ? (
 +                <SettingResetButton
-+                  label="inbox order"
++                  ariaLabel={gt`Reset inbox order to default`}
 +                  onClick={() =>
 +                    updateSettings({
 +                      sidebarInboxSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarInboxSortOrder,
@@ -514,7 +613,7 @@ index 95acb62765..ce79a6a731 100644
 +                  }
 +                }}
 +              >
-+                <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt("Inbox order")}>
++                <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt`Inbox order`}>
 +                  <SelectValue>
 +                    {m(INBOX_SORT_ORDER_LABELS[settings.sidebarInboxSortOrder])}
 +                  </SelectValue>
@@ -532,107 +631,284 @@ index 95acb62765..ce79a6a731 100644
 +        ) : null}
        </SettingsSection>
  
-       <SettingsSection id="confirmations" title={gt("Confirmations")}>
+       <SettingsSection id="confirmations" title={gt`Confirmations`}>
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index b087c6e38a..16ad8df693 100644
+index 4214b17aa44..136fbca7205 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
-@@ -462,6 +462,12 @@ export const SETTINGS_SEARCH_ITEMS = [
+@@ -554,6 +554,12 @@ const SETTINGS_SEARCH_ITEMS = [
      to: "/settings/general",
-     searchTerms: ["hide fold running monitoring threads inbox sidebar shelf"],
+     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
    },
 +  {
 +    id: "inbox-order",
 +    title: msg("Inbox order"),
 +    to: "/settings/general",
-+    searchTerms: ["sort inbox threads oldest newest first queue fifo"],
++    searchTerms: [msg("sort inbox threads oldest newest first queue fifo")],
 +  },
    {
      id: "boring-sidebar",
-     title: "Boring sidebar (group by project)",
+     title: msg("Boring sidebar (group by project)"),
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index db9a7e3235b..2267d8bf6d4 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -14499,6 +14499,10 @@
+   "97c62fbe95afd1cf": "Neueste Aktivität zuerst anzeigen",
+   "d17f0d32825215a6": "Neueste zuerst",
+   "fec209115d4b4c5c": "Älteste zuerst",
++  "617b08092de0a032": "Inbox-Reihenfolge",
++  "4c3315b5d575946b": "Inbox-Reihenfolge auf Standard zurücksetzen",
++  "71cc1fd35d372c40": "Reihenfolge der Inbox-Threads danach, wann jeder dich zuletzt gebraucht hat. Älteste zuerst arbeitet die Inbox wie eine Warteschlange ab.",
++  "e8e7dbb03c071d49": "inbox threads sortieren älteste neueste zuerst warteschlange fifo",
+   "23858658171de9af": [
+     [
+       "term",
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 78521bc36c1..386c75be9ce 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -14212,6 +14212,10 @@
+   "97c62fbe95afd1cf": "Show newest activity first",
+   "d17f0d32825215a6": "Newest first",
+   "fec209115d4b4c5c": "Oldest first",
++  "617b08092de0a032": "Inbox order",
++  "4c3315b5d575946b": "Reset inbox order to default",
++  "71cc1fd35d372c40": "Order of inbox threads by when each last needed you. Oldest first works the inbox as a queue.",
++  "e8e7dbb03c071d49": "sort inbox threads oldest newest first queue fifo",
+   "23858658171de9af": [
+     [
+       "term",
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index 6d5a42c0a8f..6f822d3d663 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -14401,6 +14401,10 @@
+   "97c62fbe95afd1cf": "Mostrar primero la actividad más reciente",
+   "d17f0d32825215a6": "Más recientes primero",
+   "fec209115d4b4c5c": "Más antiguas primero",
++  "617b08092de0a032": "Orden de la bandeja",
++  "4c3315b5d575946b": "Restablecer el orden de la bandeja",
++  "71cc1fd35d372c40": "Orden de los hilos de la bandeja según cuándo te necesitó cada uno por última vez. Primero los más antiguos convierte la bandeja en una cola.",
++  "e8e7dbb03c071d49": "ordenar hilos bandeja más antiguos más recientes primero cola fifo",
+   "23858658171de9af": [
+     "No se encontró la ",
+     [
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index 4180d03a2d6..4704a0eab51 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -14476,6 +14476,10 @@
+   "97c62fbe95afd1cf": "Afficher l’activité la plus récente en premier",
+   "d17f0d32825215a6": "Plus récentes d’abord",
+   "fec209115d4b4c5c": "Plus anciennes d’abord",
++  "617b08092de0a032": "Ordre de la boîte de réception",
++  "4c3315b5d575946b": "Réinitialiser l’ordre de la boîte de réception",
++  "71cc1fd35d372c40": "Ordre des fils de la boîte de réception selon le moment où chacun a eu besoin de vous. Les plus anciens d’abord traite la boîte comme une file d’attente.",
++  "e8e7dbb03c071d49": "trier fils boîte de réception plus anciens plus récents d’abord file fifo",
+   "23858658171de9af": [
+     [
+       "term",
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index ad0e2c45fc5..8c4d88b1106 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -13757,6 +13757,10 @@
+   "97c62fbe95afd1cf": "新しいアクティビティから表示",
+   "d17f0d32825215a6": "新しい順",
+   "fec209115d4b4c5c": "古い順",
++  "617b08092de0a032": "受信トレイの並び順",
++  "4c3315b5d575946b": "受信トレイの並び順をデフォルトに戻す",
++  "71cc1fd35d372c40": "各スレッドが最後にあなたを必要とした時刻で受信トレイを並べます。古い順にすると受信トレイをキューとして処理できます。",
++  "e8e7dbb03c071d49": "受信トレイ スレッド 並べ替え 古い順 新しい順 キュー fifo",
+   "23858658171de9af": [
+     [
+       "term",
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index 27cedca053b..96f326233e3 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -13646,6 +13646,10 @@
+   "97c62fbe95afd1cf": "최신 활동부터 표시",
+   "d17f0d32825215a6": "최신순",
+   "fec209115d4b4c5c": "오래된순",
++  "617b08092de0a032": "받은함 순서",
++  "4c3315b5d575946b": "받은함 순서를 기본값으로 재설정",
++  "71cc1fd35d372c40": "각 스레드가 마지막으로 나를 필요로 한 시점에 따라 받은함 스레드를 정렬합니다. 오래된 순은 받은함을 대기열처럼 처리합니다.",
++  "e8e7dbb03c071d49": "받은함 스레드 정렬 오래된 최신 순 대기열 fifo",
+   "23858658171de9af": [
+     [
+       "term",
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index bf25e6d9cb8..3baa8f3dbf5 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -15613,6 +15613,10 @@
+   "97c62fbe95afd1cf": "Pokazuj najpierw najnowszą aktywność",
+   "d17f0d32825215a6": "Od najnowszych",
+   "fec209115d4b4c5c": "Od najstarszych",
++  "617b08092de0a032": "Kolejność skrzynki",
++  "4c3315b5d575946b": "Przywróć domyślną kolejność skrzynki",
++  "71cc1fd35d372c40": "Kolejność wątków w skrzynce według tego, kiedy każdy ostatnio cię potrzebował. Najstarsze najpierw obsługuje skrzynkę jak kolejkę.",
++  "e8e7dbb03c071d49": "sortuj wątki skrzynka najstarsze najnowsze najpierw kolejka fifo",
+   "23858658171de9af": [
+     "Nie znaleziono ",
+     [
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index 85df1cd4555..175503978b0 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -14435,6 +14435,10 @@
+   "97c62fbe95afd1cf": "Mostrar a atividade mais recente primeiro",
+   "d17f0d32825215a6": "Mais recentes primeiro",
+   "fec209115d4b4c5c": "Mais antigos primeiro",
++  "617b08092de0a032": "Ordem da caixa de entrada",
++  "4c3315b5d575946b": "Redefinir a ordem da caixa de entrada",
++  "71cc1fd35d372c40": "Ordem dos threads da caixa de entrada por quando cada um precisou de você pela última vez. Mais antigos primeiro trata a caixa como uma fila.",
++  "e8e7dbb03c071d49": "ordenar threads caixa de entrada mais antigos mais recentes primeiro fila fifo",
+   "23858658171de9af": [
+     [
+       "term",
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index d95877b7ae9..5eb02b4c4f4 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -15448,6 +15448,10 @@
+   "97c62fbe95afd1cf": "Сначала новая активность",
+   "d17f0d32825215a6": "Сначала новые",
+   "fec209115d4b4c5c": "Сначала старые",
++  "617b08092de0a032": "Порядок входящих",
++  "4c3315b5d575946b": "Сбросить порядок входящих",
++  "71cc1fd35d372c40": "Порядок тредов во входящих по тому, когда каждый в последний раз нуждался в вас. Сначала старые превращает входящие в очередь.",
++  "e8e7dbb03c071d49": "сортировка треды входящие сначала старые новые очередь fifo",
+   "23858658171de9af": [
+     [
+       "term",
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index 0f002c2c890..bc8e3bdbcc3 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -14337,6 +14337,10 @@
+   "97c62fbe95afd1cf": "Visa nyaste aktivitet först",
+   "d17f0d32825215a6": "Nyaste först",
+   "fec209115d4b4c5c": "Äldsta först",
++  "617b08092de0a032": "Inkorgens ordning",
++  "4c3315b5d575946b": "Återställ inkorgens ordning",
++  "71cc1fd35d372c40": "Ordning för trådar i inkorgen efter när var och en senast behövde dig. Äldst först betar av inkorgen som en kö.",
++  "e8e7dbb03c071d49": "sortera trådar inkorg äldst nyast först kö fifo",
+   "23858658171de9af": [
+     [
+       "term",
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 6bcd35dcb3e..afcd6f22963 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -13373,6 +13373,10 @@
+   "97c62fbe95afd1cf": "先显示最新的动态",
+   "d17f0d32825215a6": "最新在前",
+   "fec209115d4b4c5c": "最早在前",
++  "617b08092de0a032": "收件箱顺序",
++  "4c3315b5d575946b": "将收件箱顺序重置为默认",
++  "71cc1fd35d372c40": "按每个线程上次需要你的时间排列收件箱线程。最早优先会把收件箱当作队列处理。",
++  "e8e7dbb03c071d49": "收件箱 线程 排序 最早 最新 优先 队列 fifo",
+   "23858658171de9af": [
+     "未找到 ",
+     [
 diff --git a/packages/client-runtime/src/state/threadInbox.test.ts b/packages/client-runtime/src/state/threadInbox.test.ts
-index 35c7fa8355..4c0352e3b0 100644
+index a8ca6bdb09c..a1b47ca5c61 100644
 --- a/packages/client-runtime/src/state/threadInbox.test.ts
 +++ b/packages/client-runtime/src/state/threadInbox.test.ts
-@@ -194,10 +194,9 @@ describe("createInboxReturnTracker", () => {
-     expect(tracker.returnedAt(a)).toBe(12_000);
-     expect(tracker.returnedAt(b)).toBeUndefined();
-     vi.advanceTimersByTime(500);
--    expect(sortInboxThreadsByReturn([a, b], tracker.returnedAt).map((entry) => entry.id)).toEqual([
--      "b",
--      "a",
--    ]);
-+    expect(
-+      sortInboxThreadsByReturn([a, b], "newest_first", tracker.returnedAt).map((entry) => entry.id),
-+    ).toEqual(["b", "a"]);
+@@ -202,6 +202,20 @@ describe("sortInboxThreadsByReturn", () => {
+     const idle = { ...origin, id: ThreadId.make("idle"), latestRun: null, activeOrderKey: null };
+     expect(order([idle, other, child])).toEqual(["other", "idle", "child"]);
    });
- 
-   it("cancels pending timers for removed threads and disabled shelves", () => {
-@@ -241,3 +240,27 @@ describe("sortWorkingThreadsBySend", () => {
-     ).toEqual(["sent-last", "sent-first", "launched"]);
-   });
- });
 +
-+describe("sortInboxThreadsByReturn", () => {
 +  it("orders by return time in the chosen direction", () => {
-+    const returnedFirst = {
-+      ...thread("returned-first", false),
-+      unsettledAt: "2026-06-01T01:00:00.000Z",
-+    };
-+    const returnedLast = {
-+      ...thread("returned-last", false),
-+      unsettledAt: "2026-06-01T02:00:00.000Z",
-+    };
++    const returnedFirst = { ...thread("returned-first", false), unsettledAt: at(1) };
++    const returnedLast = { ...thread("returned-last", false), unsettledAt: at(2) };
 +    // Seen by this client leaving the Working section after both.
 +    const observed = thread("observed", false);
 +    const observedAt = (candidate: { readonly id: string }) =>
-+      candidate.id === "observed" ? Date.parse("2026-06-01T03:00:00.000Z") : undefined;
++      candidate.id === "observed" ? Date.parse(at(3)) : undefined;
 +    const threads = [returnedLast, observed, returnedFirst];
-+    expect(
-+      sortInboxThreadsByReturn(threads, "newest_first", observedAt).map((thread) => thread.id),
-+    ).toEqual(["observed", "returned-last", "returned-first"]);
-+    expect(
-+      sortInboxThreadsByReturn(threads, "oldest_first", observedAt).map((thread) => thread.id),
-+    ).toEqual(["returned-first", "returned-last", "observed"]);
++    const order = (direction: "newest_first" | "oldest_first") =>
++      sortInboxThreadsByReturn(threads, observedAt, threads, direction).map((entry) => entry.id);
++    expect(order("newest_first")).toEqual(["observed", "returned-last", "returned-first"]);
++    expect(order("oldest_first")).toEqual(["returned-first", "returned-last", "observed"]);
 +  });
-+});
+ });
+ 
+ describe("resolveThreadListStatus", () => {
 diff --git a/packages/client-runtime/src/state/threadInbox.ts b/packages/client-runtime/src/state/threadInbox.ts
-index d3de3b0bc4..8c5de007c4 100644
+index c297a6e6ee2..417f064eb69 100644
 --- a/packages/client-runtime/src/state/threadInbox.ts
 +++ b/packages/client-runtime/src/state/threadInbox.ts
 @@ -1,4 +1,6 @@
- // @effect-diagnostics globalTimers:off - Shelf placement timers run in web and native clients, outside an Effect runtime.
+ // oxlint-disable effecttsgo/global-timers -- Shelf placement timers run in web and native clients, outside an Effect runtime.
 +import type { InboxSortOrder } from "@t3tools/contracts";
 +
  import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
- import { toSortableTimestamp } from "./threadSort.ts";
- import { effectiveSnoozed } from "./threadSettled.ts";
-@@ -54,8 +56,10 @@ type InboxThreadInput = Pick<
-   "id" | "environmentId" | "createdAt" | "unsettledAt" | "latestRun"
- >;
+ import {
+   activeOrderKeyAt,
+@@ -130,12 +132,15 @@ function inboxOriginAt(thread: InboxThreadInput, formedAt: number): number {
+   return returnedAt;
+ }
  
 +/** Newest first puts a thread that leaves Working on top; oldest first queues it at the bottom. */
  export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
    threads: readonly T[],
-+  order: InboxSortOrder,
    observedReturnAt?: (thread: T) => number | undefined,
+   context?: readonly T[],
++  order: InboxSortOrder = "newest_first",
  ): T[] {
-   const timestamps = new Map(
-@@ -70,7 +74,8 @@ export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
-       ),
-     ]),
-   );
--  return sortNewestFirst(threads, timestamps);
-+  const sorted = sortNewestFirst(threads, timestamps);
+-  return sortActiveThreadsByOrderKey(threads, inboxActiveOrder(observedReturnAt), context);
++  const sorted = sortActiveThreadsByOrderKey(threads, inboxActiveOrder(observedReturnAt), context);
 +  return order === "oldest_first" ? sorted.reverse() : sorted;
  }
  
  type WorkingSortInput = Pick<
+diff --git a/packages/client-runtime/src/state/threadList.ts b/packages/client-runtime/src/state/threadList.ts
+index 1849e624989..157451044b4 100644
+--- a/packages/client-runtime/src/state/threadList.ts
++++ b/packages/client-runtime/src/state/threadList.ts
+@@ -1,4 +1,9 @@
+-import { ProjectId, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
++import {
++  ProjectId,
++  type EnvironmentId,
++  type InboxSortOrder,
++  type ThreadId,
++} from "@t3tools/contracts";
+ import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
+ 
+ import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
+@@ -177,6 +182,7 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
+   readonly sortActiveBySend?: boolean | undefined;
+   readonly isWorking?: ((thread: T) => boolean) | undefined;
+   readonly inboxReturnAt?: ((thread: T) => number | undefined) | undefined;
++  readonly inboxSortOrder?: InboxSortOrder | undefined;
+   readonly sortSettled?: ((threads: readonly T[]) => readonly T[]) | undefined;
+   readonly overrideThread?:
+     | ((
+@@ -255,7 +261,12 @@ export function partitionThreadList<T extends PartitionableThread>(
+     ? sortWorkingThreadsBySend(active)
+     : adjacentGroupMembers(
+         workingShelfEnabled
+-          ? sortInboxThreadsByReturn(active, input.inboxReturnAt, visibleThreads)
++          ? sortInboxThreadsByReturn(
++              active,
++              input.inboxReturnAt,
++              visibleThreads,
++              input.inboxSortOrder,
++            )
+           : sortActiveThreadsByOrderKey(active, undefined, visibleThreads),
+         true,
+       );
 diff --git a/packages/contracts/src/settings.ts b/packages/contracts/src/settings.ts
-index 00eeb17978..c1b9c6439b 100644
+index 5b833fd9d50..30b429a2021 100644
 --- a/packages/contracts/src/settings.ts
 +++ b/packages/contracts/src/settings.ts
-@@ -78,6 +78,11 @@ export const SidebarThreadSortOrder = Schema.Literals(["updated_at", "created_at
+@@ -97,6 +97,11 @@ export const SidebarThreadSortOrder = Schema.Literals(["updated_at", "created_at
  export type SidebarThreadSortOrder = typeof SidebarThreadSortOrder.Type;
  const DEFAULT_SIDEBAR_THREAD_SORT_ORDER: SidebarThreadSortOrder = "updated_at";
  
@@ -644,24 +920,16 @@ index 00eeb17978..c1b9c6439b 100644
  export const SidebarProjectGroupingMode = Schema.Literals([
    "repository",
    "repository_path",
-@@ -538,6 +543,9 @@ export const ClientSettingsSchema = Schema.Struct({
-     Schema.withDecodingDefault(Effect.succeed({})),
-   ),
+@@ -604,6 +609,9 @@ export const ClientSettingsSchema = Schema.Struct({
+   // When `sidebarRowLayout` last changed here or by an agent; only newer agent sets apply.
+   sidebarRowLayoutSetAt: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
    sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 +  sidebarInboxSortOrder: InboxSortOrder.pipe(
 +    Schema.withDecodingDefault(Effect.succeed<InboxSortOrder>("newest_first")),
 +  ),
+   sidebarThreadGroupTint: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
    sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
      Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
-   ),
-@@ -2057,6 +2065,7 @@ export const ClientSettingsPatch = Schema.Struct({
-   threadDetailsUsageEnabled: Schema.optionalKey(Schema.Boolean),
-   threadDetailsItems: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
-   sidebarWorkingShelfEnabled: Schema.optionalKey(Schema.Boolean),
-+  sidebarInboxSortOrder: Schema.optionalKey(InboxSortOrder),
-   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
-   sidebarProjectGroupingOverrides: Schema.optionalKey(
-     Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),
 -- 
-2.56.0
+2.56.1
 
