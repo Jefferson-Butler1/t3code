@@ -25,6 +25,8 @@ The fork no longer carries `home-agent.patch`, upstream's open Home PR ([#15975]
 
 `inbox-order.patch` adds an Inbox order setting (web Settings → General, mobile Settings → Threads → Beta) for the Working section's time-ordered inbox. Oldest first lists threads by when each last needed you, longest-waiting on top, so the inbox works as a queue.
 
+`usage-all-time.patch` adds an All time period to Usage on web, desktop and both mobile clients, charted from the first day with usage. Upstream's open [#31451](https://github.com/pingdotgg/t3code/pull/31451) covers the web half; retire this patch once an equivalent merges. Usage older than the server's `usageHistoryRetentionDays` (92 by default) is only counted while its transcripts stay on disk.
+
 The workflow typechecks the web app and lints the patched files. When a patch conflicts, regenerate it from a clean checkout of the failing upstream tag. To leave the fork entirely, disable the LaunchAgent described below and install an official T3 Nightly. Fork installation/removal does not require deleting T3 data.
 
 ## macOS installation and signing

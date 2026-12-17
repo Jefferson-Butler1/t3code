@@ -1,0 +1,699 @@
+From b157447d2f4aaa5ee4d0e0b95a4a19521218032e Mon Sep 17 00:00:00 2001
+From: Jefferson-Butler1 <jefferson.butler@icloud.com>
+Date: Thu, 17 Dec 2026 14:59:49 -0800
+Subject: [PATCH] feat(usage): add an All time period
+
+Usage stopped at 90 days, so there was no way to see spend since you
+started. All time asks the server for every record from a fixed early day
+and charts from the first day with usage. Web and desktop get a toggle,
+select option and shortcut (Cmd+Option+5 on macOS, Ctrl+Shift+5 elsewhere);
+both mobile clients get an All option.
+---
+ .../src/features/usage/UsageScreen.tsx        | 13 ++++++----
+ .../src/features/usage/UsageRouteScreen.tsx   | 26 +++++++++++++++----
+ apps/mobile/src/i18n/translations/de.json     |  4 ++-
+ apps/mobile/src/i18n/translations/en.json     |  4 ++-
+ apps/mobile/src/i18n/translations/es.json     |  4 ++-
+ apps/mobile/src/i18n/translations/fr.json     |  4 ++-
+ apps/mobile/src/i18n/translations/ja.json     |  4 ++-
+ apps/mobile/src/i18n/translations/ko.json     |  4 ++-
+ apps/mobile/src/i18n/translations/pl.json     |  4 ++-
+ apps/mobile/src/i18n/translations/pt-BR.json  |  4 ++-
+ apps/mobile/src/i18n/translations/ru.json     |  4 ++-
+ apps/mobile/src/i18n/translations/sv.json     |  4 ++-
+ apps/mobile/src/i18n/translations/zh.json     |  4 ++-
+ .../settings/KeybindingsSettings.logic.ts     |  1 +
+ apps/web/src/components/usage/UsagePage.tsx   | 21 +++++++++------
+ .../components/usage/usagePagePreferences.ts  |  2 +-
+ .../src/components/usage/usageShortcuts.ts    |  1 +
+ apps/web/src/i18n/translations/de.json        |  4 ++-
+ apps/web/src/i18n/translations/en.json        |  4 ++-
+ apps/web/src/i18n/translations/es.json        |  4 ++-
+ apps/web/src/i18n/translations/fr.json        |  4 ++-
+ apps/web/src/i18n/translations/ja.json        |  4 ++-
+ apps/web/src/i18n/translations/ko.json        |  4 ++-
+ apps/web/src/i18n/translations/pl.json        |  4 ++-
+ apps/web/src/i18n/translations/pt-BR.json     |  4 ++-
+ apps/web/src/i18n/translations/ru.json        |  4 ++-
+ apps/web/src/i18n/translations/sv.json        |  4 ++-
+ apps/web/src/i18n/translations/zh.json        |  4 ++-
+ packages/contracts/src/keybindings.ts         |  1 +
+ packages/shared/src/keybindings.ts            |  4 ++-
+ packages/shared/src/usageFormat.test.ts       | 20 +++++++++++++-
+ packages/shared/src/usageFormat.ts            | 24 ++++++++++++++++-
+ 32 files changed, 157 insertions(+), 44 deletions(-)
+
+diff --git a/apps/mobile-nitro/src/features/usage/UsageScreen.tsx b/apps/mobile-nitro/src/features/usage/UsageScreen.tsx
+index 08c8e409aa4..1ca7bb6f770 100644
+--- a/apps/mobile-nitro/src/features/usage/UsageScreen.tsx
++++ b/apps/mobile-nitro/src/features/usage/UsageScreen.tsx
+@@ -12,6 +12,8 @@ import {
+   formatTokens,
+   formatUsd,
+   makeWindow,
++  usageChartSinceDay,
++  type UsageWindowSpan,
+ } from "@t3tools/shared/usageFormat";
+ import { usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
+ import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
+@@ -69,6 +71,7 @@ const WINDOW_OPTIONS = [
+   { value: 7, label: msg({ context: "short label for the past 7 days" })`7d` },
+   { value: 30, label: msg({ context: "short label for the past 30 days" })`30d` },
+   { value: 90, label: msg({ context: "short label for the past 90 days" })`90d` },
++  { value: "all", label: msg({ context: "short label for all recorded usage history" })`All` },
+ ] as const;
+ 
+ const CHART_HEIGHT = 156;
+@@ -108,7 +111,7 @@ export function UsageScreen() {
+   );
+   const [view, setView] = useState<UsageView>("limits");
+   const [windowSelection, setWindowSelection] = useState<{
+-    readonly days: number;
++    readonly days: UsageWindowSpan;
+     readonly window: ReturnType<typeof makeWindow>;
+   } | null>(null);
+   const showingLimits = view === "limits";
+@@ -116,7 +119,7 @@ export function UsageScreen() {
+     !showingLimits && windowSelection === null
+       ? { days: 30, window: makeWindow(30) }
+       : windowSelection;
+-  const windowDays = resolvedWindowSelection?.days ?? 30;
++  const windowDays: UsageWindowSpan = resolvedWindowSelection?.days ?? 30;
+   const window = resolvedWindowSelection?.window ?? null;
+   const isPast24Hours = windowDays === 1;
+   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
+@@ -162,7 +165,7 @@ export function UsageScreen() {
+     }
+     setView(next);
+   }, []);
+-  const selectWindow = (days: number) =>
++  const selectWindow = (days: UsageWindowSpan) =>
+     setWindowSelection({ days, window: makeWindow(days, undefined, days === 1 ? "hour" : "day") });
+   const refreshWindow = () => {
+     if (refreshingRef.current) return;
+@@ -189,7 +192,7 @@ export function UsageScreen() {
+       ? []
+       : isPast24Hours && window.sinceTime !== undefined && window.untilTime !== undefined
+         ? enumerateHourStarts(window.sinceTime, window.untilTime)
+-        : enumerateDays(window.sinceDay, window.untilDay);
++        : enumerateDays(usageChartSinceDay(window, merged.daily), window.untilDay);
+   const chartTotals: readonly DailyTotals[] = isPast24Hours
+     ? merged.hourly.map((hour) => ({
+         day: hour.hourStart,
+@@ -369,7 +372,7 @@ export function UsageScreen() {
+             daily={chartTotals}
+             metric={metric}
+             isPast24Hours={isPast24Hours}
+-            sinceDay={window.sinceDay}
++            sinceDay={usageChartSinceDay(window, merged.daily)}
+             untilDay={window.untilDay}
+             timeZone={window.timeZone}
+             progressLabel={progress.label}
+diff --git a/apps/mobile/src/features/usage/UsageRouteScreen.tsx b/apps/mobile/src/features/usage/UsageRouteScreen.tsx
+index 7c85ab82abd..eb06e37f558 100644
+--- a/apps/mobile/src/features/usage/UsageRouteScreen.tsx
++++ b/apps/mobile/src/features/usage/UsageRouteScreen.tsx
+@@ -1,7 +1,12 @@
+ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+ import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
+ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
+-import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
++import {
++  EnvironmentId,
++  USAGE_CONTRACT_VERSION,
++  type UsageProviderKind,
++  type UsageSummaryInput,
++} from "@t3tools/contracts";
+ import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
+ import { toggleUsageProvider } from "@t3tools/client-runtime/state/usage";
+ import {
+@@ -24,6 +29,8 @@ import {
+   formatTokens,
+   formatUsd,
+   makeWindow,
++  usageChartSinceDay,
++  type UsageWindowSpan,
+ } from "@t3tools/shared/usageFormat";
+ import { formatUsageContractMismatch, usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
+ import {
+@@ -97,6 +104,11 @@ const WINDOW_OPTIONS = [
+     label: msg({ context: "short label for the past 90 days" })`90d`,
+     accessibilityLabel: msg("Past 90 days"),
+   },
++  {
++    value: "all",
++    label: msg({ context: "short label for all recorded usage history" })`All`,
++    accessibilityLabel: msg("All time"),
++  },
+ ] as const;
+ 
+ const CHART_HEIGHT = 156;
+@@ -151,7 +163,10 @@ function UsageScreen(props: {
+   // A workspace pane knows its width in the render that resizes it; measuring lags a frame.
+   const width = useWorkspaceSettledContentWidth() ?? measuredWidth;
+   const wide = width >= WIDE_WIDTH;
+-  const [windowSelection, setWindowSelection] = useState(() => ({
++  const [windowSelection, setWindowSelection] = useState<{
++    days: UsageWindowSpan;
++    window: UsageSummaryInput;
++  }>(() => ({
+     days: 30,
+     window: makeWindow(30),
+   }));
+@@ -188,7 +203,8 @@ function UsageScreen(props: {
+     })),
+   );
+ 
+-  const days = enumerateDays(window.sinceDay, window.untilDay);
++  const chartSinceDay = usageChartSinceDay(window, merged.daily);
++  const days = enumerateDays(chartSinceDay, window.untilDay);
+   const chartDays =
+     isPast24Hours && window.sinceTime !== undefined && window.untilTime !== undefined
+       ? enumerateHourStarts(window.sinceTime, window.untilTime)
+@@ -214,7 +230,7 @@ function UsageScreen(props: {
+     },
+     m,
+   );
+-  const selectWindow = (days: number) => {
++  const selectWindow = (days: UsageWindowSpan) => {
+     setWindowSelection({
+       days,
+       window: makeWindow(days, undefined, days === 1 ? "hour" : "day"),
+@@ -244,7 +260,7 @@ function UsageScreen(props: {
+     days: chartDays,
+     daily: chartTotals,
+     metric,
+-    sinceDay: window.sinceDay,
++    sinceDay: chartSinceDay,
+     untilDay: window.untilDay,
+     isPast24Hours,
+     timeZone: window.timeZone,
+diff --git a/apps/mobile/src/i18n/translations/de.json b/apps/mobile/src/i18n/translations/de.json
+index 030c385c9e5..ee0544845c4 100644
+--- a/apps/mobile/src/i18n/translations/de.json
++++ b/apps/mobile/src/i18n/translations/de.json
+@@ -14469,5 +14469,7 @@
+   "1200e62a6d540c14": [["hop"], " · Nicht geprüft"],
+   "35191466396e93e0": ["+", ["percent"], " % jetzt"],
+   "eb1790e015a8b351": ["+", ["percent"], " % Wird gleich zurückgesetzt"],
+-  "8e371011c030c973": ["+", ["percent"], " % in ", ["duration"]]
++  "8e371011c030c973": ["+", ["percent"], " % in ", ["duration"]],
++  "3ab4f889a53e08cf": "Gesamter Zeitraum",
++  "b8fdb6283ba0da82": "Alle"
+ }
+diff --git a/apps/mobile/src/i18n/translations/en.json b/apps/mobile/src/i18n/translations/en.json
+index 822eff61a01..133375e1372 100644
+--- a/apps/mobile/src/i18n/translations/en.json
++++ b/apps/mobile/src/i18n/translations/en.json
+@@ -14199,5 +14199,7 @@
+   "1200e62a6d540c14": [["hop"], " · Not checked"],
+   "35191466396e93e0": ["+", ["percent"], "% now"],
+   "eb1790e015a8b351": ["+", ["percent"], "% Resets momentarily"],
+-  "8e371011c030c973": ["+", ["percent"], "% in ", ["duration"]]
++  "8e371011c030c973": ["+", ["percent"], "% in ", ["duration"]],
++  "3ab4f889a53e08cf": "All time",
++  "b8fdb6283ba0da82": "All"
+ }
+diff --git a/apps/mobile/src/i18n/translations/es.json b/apps/mobile/src/i18n/translations/es.json
+index a8443945707..e16dc749d4a 100644
+--- a/apps/mobile/src/i18n/translations/es.json
++++ b/apps/mobile/src/i18n/translations/es.json
+@@ -14432,5 +14432,7 @@
+   "1200e62a6d540c14": [["hop"], " · Sin comprobar"],
+   "35191466396e93e0": ["+", ["percent"], " % ahora"],
+   "eb1790e015a8b351": ["+", ["percent"], " % Se restablece en un momento"],
+-  "8e371011c030c973": ["+", ["percent"], " % en ", ["duration"]]
++  "8e371011c030c973": ["+", ["percent"], " % en ", ["duration"]],
++  "3ab4f889a53e08cf": "Todo el historial",
++  "b8fdb6283ba0da82": "Todo"
+ }
+diff --git a/apps/mobile/src/i18n/translations/fr.json b/apps/mobile/src/i18n/translations/fr.json
+index 594392671a9..7dc2c21f47c 100644
+--- a/apps/mobile/src/i18n/translations/fr.json
++++ b/apps/mobile/src/i18n/translations/fr.json
+@@ -14477,5 +14477,7 @@
+   "1200e62a6d540c14": [["hop"], " · Non vérifié"],
+   "35191466396e93e0": ["+", ["percent"], " % maintenant"],
+   "eb1790e015a8b351": ["+", ["percent"], " % Réinitialisation imminente"],
+-  "8e371011c030c973": ["+", ["percent"], " % dans ", ["duration"]]
++  "8e371011c030c973": ["+", ["percent"], " % dans ", ["duration"]],
++  "3ab4f889a53e08cf": "Tout l’historique",
++  "b8fdb6283ba0da82": "Tout"
+ }
+diff --git a/apps/mobile/src/i18n/translations/ja.json b/apps/mobile/src/i18n/translations/ja.json
+index e695ccc1a8e..73b86af11dd 100644
+--- a/apps/mobile/src/i18n/translations/ja.json
++++ b/apps/mobile/src/i18n/translations/ja.json
+@@ -13626,5 +13626,7 @@
+   "1200e62a6d540c14": [["hop"], " · 未確認"],
+   "35191466396e93e0": ["今すぐ +", ["percent"], "%"],
+   "eb1790e015a8b351": ["+", ["percent"], "% まもなくリセット"],
+-  "8e371011c030c973": [["duration"], "後に +", ["percent"], "%"]
++  "8e371011c030c973": [["duration"], "後に +", ["percent"], "%"],
++  "3ab4f889a53e08cf": "全期間",
++  "b8fdb6283ba0da82": "全期間"
+ }
+diff --git a/apps/mobile/src/i18n/translations/ko.json b/apps/mobile/src/i18n/translations/ko.json
+index 3b9858e2364..c7039ac378d 100644
+--- a/apps/mobile/src/i18n/translations/ko.json
++++ b/apps/mobile/src/i18n/translations/ko.json
+@@ -13539,5 +13539,7 @@
+   "1200e62a6d540c14": [["hop"], " · 확인 안 됨"],
+   "35191466396e93e0": ["지금 +", ["percent"], "%"],
+   "eb1790e015a8b351": ["+", ["percent"], "% 곧 초기화됨"],
+-  "8e371011c030c973": [["duration"], " 후 +", ["percent"], "%"]
++  "8e371011c030c973": [["duration"], " 후 +", ["percent"], "%"],
++  "3ab4f889a53e08cf": "전체 기간",
++  "b8fdb6283ba0da82": "전체"
+ }
+diff --git a/apps/mobile/src/i18n/translations/pl.json b/apps/mobile/src/i18n/translations/pl.json
+index a19cd00c2d3..099f7abe8ae 100644
+--- a/apps/mobile/src/i18n/translations/pl.json
++++ b/apps/mobile/src/i18n/translations/pl.json
+@@ -15555,5 +15555,7 @@
+   "1200e62a6d540c14": [["hop"], " · Nie sprawdzono"],
+   "35191466396e93e0": ["+", ["percent"], "% teraz"],
+   "eb1790e015a8b351": ["+", ["percent"], "% resetuje się za chwilę"],
+-  "8e371011c030c973": ["+", ["percent"], "% za ", ["duration"]]
++  "8e371011c030c973": ["+", ["percent"], "% za ", ["duration"]],
++  "3ab4f889a53e08cf": "Cały okres",
++  "b8fdb6283ba0da82": "Całość"
+ }
+diff --git a/apps/mobile/src/i18n/translations/pt-BR.json b/apps/mobile/src/i18n/translations/pt-BR.json
+index ffacdf3c645..7e12bb56f01 100644
+--- a/apps/mobile/src/i18n/translations/pt-BR.json
++++ b/apps/mobile/src/i18n/translations/pt-BR.json
+@@ -14416,5 +14416,7 @@
+   "1200e62a6d540c14": [["hop"], " · Não verificado"],
+   "35191466396e93e0": ["+", ["percent"], "% agora"],
+   "eb1790e015a8b351": ["+", ["percent"], "% Renova em instantes"],
+-  "8e371011c030c973": ["+", ["percent"], "% em ", ["duration"]]
++  "8e371011c030c973": ["+", ["percent"], "% em ", ["duration"]],
++  "3ab4f889a53e08cf": "Todo o período",
++  "b8fdb6283ba0da82": "Tudo"
+ }
+diff --git a/apps/mobile/src/i18n/translations/ru.json b/apps/mobile/src/i18n/translations/ru.json
+index 0067403fa5a..1ea5dafd736 100644
+--- a/apps/mobile/src/i18n/translations/ru.json
++++ b/apps/mobile/src/i18n/translations/ru.json
+@@ -15312,5 +15312,7 @@
+   "1200e62a6d540c14": [["hop"], " · Не проверено"],
+   "35191466396e93e0": ["+", ["percent"], "% сейчас"],
+   "eb1790e015a8b351": ["+", ["percent"], "% Сброс через мгновение"],
+-  "8e371011c030c973": ["+", ["percent"], "% через ", ["duration"]]
++  "8e371011c030c973": ["+", ["percent"], "% через ", ["duration"]],
++  "3ab4f889a53e08cf": "За всё время",
++  "b8fdb6283ba0da82": "Всё"
+ }
+diff --git a/apps/mobile/src/i18n/translations/sv.json b/apps/mobile/src/i18n/translations/sv.json
+index 615de05cb94..506d015d014 100644
+--- a/apps/mobile/src/i18n/translations/sv.json
++++ b/apps/mobile/src/i18n/translations/sv.json
+@@ -14285,5 +14285,7 @@
+   "1200e62a6d540c14": [["hop"], " · Inte kontrollerad"],
+   "35191466396e93e0": ["+", ["percent"], " % nu"],
+   "eb1790e015a8b351": ["+", ["percent"], " % Återställs strax"],
+-  "8e371011c030c973": ["+", ["percent"], " % om ", ["duration"]]
++  "8e371011c030c973": ["+", ["percent"], " % om ", ["duration"]],
++  "3ab4f889a53e08cf": "Hela perioden",
++  "b8fdb6283ba0da82": "Allt"
+ }
+diff --git a/apps/mobile/src/i18n/translations/zh.json b/apps/mobile/src/i18n/translations/zh.json
+index c879fdcc541..ee3852fb96c 100644
+--- a/apps/mobile/src/i18n/translations/zh.json
++++ b/apps/mobile/src/i18n/translations/zh.json
+@@ -13224,5 +13224,7 @@
+   "1200e62a6d540c14": [["hop"], " · 未检查"],
+   "35191466396e93e0": ["现在 +", ["percent"], "%"],
+   "eb1790e015a8b351": ["+", ["percent"], "% 即将重置"],
+-  "8e371011c030c973": [["duration"], " 后 +", ["percent"], "%"]
++  "8e371011c030c973": [["duration"], " 后 +", ["percent"], "%"],
++  "3ab4f889a53e08cf": "全部时间",
++  "b8fdb6283ba0da82": "全部"
+ }
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+index 6ed5164110b..641320005ad 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
++++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+@@ -636,6 +636,7 @@ const USAGE_COMMAND_LABELS: Record<
+   "usage.period.week": msg("Usage: Period: 7 days"),
+   "usage.period.month": msg("Usage: Period: 30 days"),
+   "usage.period.quarter": msg("Usage: Period: 90 days"),
++  "usage.period.all": msg("Usage: Period: All time"),
+ };
+ 
+ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/components/usage/UsagePage.tsx
+index d22b8897052..ea1ab767503 100644
+--- a/apps/web/src/components/usage/UsagePage.tsx
++++ b/apps/web/src/components/usage/UsagePage.tsx
+@@ -51,6 +51,7 @@ import { useUsage } from "../../state/usage";
+ import { useAtomCommand } from "../../state/use-atom-command";
+ import {
+   enumerateDays,
++  usageChartSinceDay,
+   enumerateHourStarts,
+   formatCount,
+   formatDateTimeShort,
+@@ -121,8 +122,8 @@ function isUsageMetric(value: string | null | undefined): value is UsageMetric {
+   return METRIC_OPTIONS.some((option) => option.value === value);
+ }
+ 
+-function isUsageWindowDays(value: number): value is UsagePagePreferences["windowDays"] {
+-  return WINDOW_OPTIONS.some((option) => option.days === value);
++function windowDaysFromValue(value: string) {
++  return WINDOW_OPTIONS.find((option) => String(option.days) === value)?.days;
+ }
+ 
+ const providerLabel = (provider: UsageProviderKind) => PROVIDER_PRESENTATION[provider].label;
+@@ -258,8 +259,8 @@ export function UsagePage() {
+     setPreferences(nextPreferences);
+     saveUsagePagePreferences(nextPreferences);
+   };
+-  const selectWindow = (days: number) => {
+-    if (!isUsageWindowDays(days)) return;
++  const selectWindow = (days: UsagePagePreferences["windowDays"] | undefined) => {
++    if (days === undefined) return;
+     updatePreferences({ windowDays: days });
+     setWindowSelection({
+       days,
+@@ -372,7 +373,8 @@ export function UsagePage() {
+     if (showingLimits && connectedLimitsEnvironments) autoRefreshLimits();
+   }, [showingLimits, connectedLimitsEnvironments]);
+ 
+-  const days = enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);
++  const chartSinceDay = usageChartSinceDay(shownWindow, merged.daily);
++  const days = enumerateDays(chartSinceDay, shownWindow.untilDay);
+   const hours =
+     shownWindow.sinceTime === undefined || shownWindow.untilTime === undefined
+       ? []
+@@ -388,7 +390,7 @@ export function UsagePage() {
+   const windowLabel =
+     shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
+       ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
+-      : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
++      : gt`${{ start: formatDayShort(chartSinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
+   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
+   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
+   const topbarContent = (
+@@ -437,7 +439,7 @@ export function UsagePage() {
+             value={[String(windowDays)]}
+             onValueChange={(next) => {
+               const value = next[0];
+-              if (value) selectWindow(Number(value));
++              if (value) selectWindow(windowDaysFromValue(value));
+             }}
+           >
+             {WINDOW_OPTIONS.map((option) => (
+@@ -475,7 +477,10 @@ export function UsagePage() {
+       </div>
+       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
+         {showingLimits ? null : (
+-          <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
++          <Select
++            value={String(windowDays)}
++            onValueChange={(value) => value !== null && selectWindow(windowDaysFromValue(value))}
++          >
+             <SelectTrigger
+               aria-label={gt`Usage period`}
+               size="compact"
+diff --git a/apps/web/src/components/usage/usagePagePreferences.ts b/apps/web/src/components/usage/usagePagePreferences.ts
+index 1aeaefc43da..98bb7e393b3 100644
+--- a/apps/web/src/components/usage/usagePagePreferences.ts
++++ b/apps/web/src/components/usage/usagePagePreferences.ts
+@@ -6,7 +6,7 @@ import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalSt
+ const STORAGE_KEY = "t3code:usage-page-preferences:v1";
+ const UsagePagePreferencesSchema = Schema.Struct({
+   metric: Schema.Literals(["cost", "tokens", "limits"]),
+-  windowDays: Schema.Literals([1, 7, 30, 90]),
++  windowDays: Schema.Literals([1, 7, 30, 90, "all"]),
+   hiddenProviders: Schema.optional(Schema.Array(UsageProviderKind)),
+ });
+ export type UsagePagePreferences = typeof UsagePagePreferencesSchema.Type;
+diff --git a/apps/web/src/components/usage/usageShortcuts.ts b/apps/web/src/components/usage/usageShortcuts.ts
+index 64a81e20a53..0aa951c2596 100644
+--- a/apps/web/src/components/usage/usageShortcuts.ts
++++ b/apps/web/src/components/usage/usageShortcuts.ts
+@@ -15,6 +15,7 @@ export const WINDOW_OPTIONS = [
+   { days: 7, label: msg("7 days"), command: "usage.period.week" },
+   { days: 30, label: msg("30 days"), command: "usage.period.month" },
+   { days: 90, label: msg("90 days"), command: "usage.period.quarter" },
++  { days: "all", label: msg("All time"), command: "usage.period.all" },
+ ] as const;
+ 
+ export function resolveUsageShortcut(
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index db9a7e3235b..6498102098c 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -23764,5 +23764,7 @@
+   ],
+   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
+   "215ec8bfe5df602c": "Die Skill-Anweisungen werden noch in diese Nachricht eingefügt.",
+-  "3f03e263cdc77407": "Sende erneut, sobald sie im Entwurf erscheinen."
++  "3f03e263cdc77407": "Sende erneut, sobald sie im Entwurf erscheinen.",
++  "3ab4f889a53e08cf": "Gesamter Zeitraum",
++  "16d641702b7cfe51": "Nutzung: Zeitraum: Gesamter Zeitraum"
+ }
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 78521bc36c1..543968ca3f4 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -23389,5 +23389,7 @@
+   ],
+   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
+   "215ec8bfe5df602c": "Still inserting skill instructions into this message.",
+-  "3f03e263cdc77407": "Send again once they appear in the draft."
++  "3f03e263cdc77407": "Send again once they appear in the draft.",
++  "3ab4f889a53e08cf": "All time",
++  "16d641702b7cfe51": "Usage: Period: All time"
+ }
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index 6d5a42c0a8f..150569c6cc4 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -23693,5 +23693,7 @@
+   ],
+   "1d39176684bf17b3": "No se pudieron insertar las instrucciones de la habilidad. Elige un archivo de habilidad local completo y legible.",
+   "215ec8bfe5df602c": "Aún se están insertando las instrucciones de la habilidad en este mensaje.",
+-  "3f03e263cdc77407": "Vuelve a enviar cuando aparezcan en el borrador."
++  "3f03e263cdc77407": "Vuelve a enviar cuando aparezcan en el borrador.",
++  "3ab4f889a53e08cf": "Todo el historial",
++  "16d641702b7cfe51": "Uso: periodo: todo el historial"
+ }
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index 4180d03a2d6..fa334079d19 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -23801,5 +23801,7 @@
+   ],
+   "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
+   "215ec8bfe5df602c": "Insertion des instructions de la compétence dans ce message en cours.",
+-  "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon."
++  "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon.",
++  "3ab4f889a53e08cf": "Tout l’historique",
++  "16d641702b7cfe51": "Utilisation : période : tout l’historique"
+ }
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index ad0e2c45fc5..9c6b1bac55a 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -22619,5 +22619,7 @@
+   ],
+   "1d39176684bf17b3": "スキルの指示を挿入できませんでした。読み取り可能な完全なローカルスキルファイルを選択してください。",
+   "215ec8bfe5df602c": "スキルの指示をまだこのメッセージに挿入しています。",
+-  "3f03e263cdc77407": "下書きに表示されたら、もう一度送信してください。"
++  "3f03e263cdc77407": "下書きに表示されたら、もう一度送信してください。",
++  "3ab4f889a53e08cf": "全期間",
++  "16d641702b7cfe51": "使用量: 期間: 全期間"
+ }
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index 27cedca053b..691b23fdbc9 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -22438,5 +22438,7 @@
+   ],
+   "1d39176684bf17b3": "스킬 지침을 삽입하지 못했습니다. 완전하고 읽을 수 있는 로컬 스킬 파일을 선택하세요.",
+   "215ec8bfe5df602c": "스킬 지침을 아직 이 메시지에 삽입하는 중입니다.",
+-  "3f03e263cdc77407": "초안에 표시되면 다시 보내세요."
++  "3f03e263cdc77407": "초안에 표시되면 다시 보내세요.",
++  "3ab4f889a53e08cf": "전체 기간",
++  "16d641702b7cfe51": "사용량: 기간: 전체 기간"
+ }
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index bf25e6d9cb8..137db89c4a5 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -25396,5 +25396,7 @@
+   ],
+   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
+   "215ec8bfe5df602c": "Nadal trwa wstawianie instrukcji umiejętności do tej wiadomości.",
+-  "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej."
++  "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej.",
++  "3ab4f889a53e08cf": "Cały okres",
++  "16d641702b7cfe51": "Użycie: Okres: Cały okres"
+ }
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index 85df1cd4555..be6155a2ca8 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -23702,5 +23702,7 @@
+   ],
+   "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
+   "215ec8bfe5df602c": "Ainda inserindo as instruções da habilidade nesta mensagem.",
+-  "3f03e263cdc77407": "Envie novamente quando elas aparecerem no rascunho."
++  "3f03e263cdc77407": "Envie novamente quando elas aparecerem no rascunho.",
++  "3ab4f889a53e08cf": "Todo o período",
++  "16d641702b7cfe51": "Uso: período: todo o período"
+ }
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index d95877b7ae9..402e5ac67d7 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -25236,5 +25236,7 @@
+   ],
+   "1d39176684bf17b3": "Не удалось вставить инструкции навыка. Выберите полный локальный файл навыка, доступный для чтения.",
+   "215ec8bfe5df602c": "Инструкции навыка ещё вставляются в сообщение.",
+-  "3f03e263cdc77407": "Отправьте снова, когда они появятся в черновике."
++  "3f03e263cdc77407": "Отправьте снова, когда они появятся в черновике.",
++  "3ab4f889a53e08cf": "За всё время",
++  "16d641702b7cfe51": "Использование: период: за всё время"
+ }
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index 0f002c2c890..7e895cf8519 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -23530,5 +23530,7 @@
+   ],
+   "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
+   "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",
+-  "3f03e263cdc77407": "Skicka igen när de visas i utkastet."
++  "3f03e263cdc77407": "Skicka igen när de visas i utkastet.",
++  "3ab4f889a53e08cf": "Hela perioden",
++  "16d641702b7cfe51": "Användning: period: hela perioden"
+ }
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 6bcd35dcb3e..374a44bf8ff 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -22061,5 +22061,7 @@
+   ],
+   "1d39176684bf17b3": "无法插入技能说明。请选择完整且可读的本地技能文件。",
+   "215ec8bfe5df602c": "仍在把技能说明插入这条消息。",
+-  "3f03e263cdc77407": "说明出现在草稿中后请再次发送。"
++  "3f03e263cdc77407": "说明出现在草稿中后请再次发送。",
++  "3ab4f889a53e08cf": "全部时间",
++  "16d641702b7cfe51": "用量：时段：全部时间"
+ }
+diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
+index 1b5636653fc..50abc5947fc 100644
+--- a/packages/contracts/src/keybindings.ts
++++ b/packages/contracts/src/keybindings.ts
+@@ -124,6 +124,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
+   "usage.period.week",
+   "usage.period.month",
+   "usage.period.quarter",
++  "usage.period.all",
+   ...MODEL_PICKER_KEYBINDING_COMMANDS,
+   ...THREAD_KEYBINDING_COMMANDS,
+ ] as const;
+diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
+index 048e11901d8..424da8aa8ad 100644
+--- a/packages/shared/src/keybindings.ts
++++ b/packages/shared/src/keybindings.ts
+@@ -184,11 +184,13 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+   { key: "l", command: "usage.limits", when: "usagePageOpen" },
+   { key: "mod+shift+1", command: "usage.period.day", when: "usagePageOpen" },
+   { key: "mod+shift+2", command: "usage.period.week", when: "usagePageOpen" },
+-  // macOS reserves Cmd+Shift+3 and Cmd+Shift+4 for screenshots, so the app never sees them there.
++  // macOS reserves Cmd+Shift+3, Cmd+Shift+4, and Cmd+Shift+5 for screenshots, so the app never sees them there.
+   { key: "mod+shift+3", command: "usage.period.month", when: "usagePageOpen && !isMac" },
+   { key: "mod+shift+4", command: "usage.period.quarter", when: "usagePageOpen && !isMac" },
++  { key: "mod+shift+5", command: "usage.period.all", when: "usagePageOpen && !isMac" },
+   { key: "mod+alt+3", command: "usage.period.month", when: "usagePageOpen && isMac" },
+   { key: "mod+alt+4", command: "usage.period.quarter", when: "usagePageOpen && isMac" },
++  { key: "mod+alt+5", command: "usage.period.all", when: "usagePageOpen && isMac" },
+ ];
+ 
+ function normalizeKeyToken(token: string): string {
+diff --git a/packages/shared/src/usageFormat.test.ts b/packages/shared/src/usageFormat.test.ts
+index 941d6362a75..5b9bb40269e 100644
+--- a/packages/shared/src/usageFormat.test.ts
++++ b/packages/shared/src/usageFormat.test.ts
+@@ -2,7 +2,12 @@
+ import { describe, expect, it } from "vite-plus/test";
+ import type { UsageSource } from "@t3tools/contracts";
+ 
+-import { formatTokens, makeWindow, usageSourceMessages } from "./usageFormat.ts";
++import {
++  formatTokens,
++  makeWindow,
++  usageChartSinceDay,
++  usageSourceMessages,
++} from "./usageFormat.ts";
+ 
+ function malformedSource(count: number, overrides: Partial<UsageSource> = {}): UsageSource {
+   return {
+@@ -61,3 +66,16 @@ describe("hourly usage formatting", () => {
+     expect(window.untilTime).toBe("2026-08-11T12:37:00.000Z");
+   });
+ });
++
++describe("all-time usage window", () => {
++  it("charts from the first day with usage, not the request's placeholder start", () => {
++    const now = new Date("2026-08-11T12:00:00Z");
++    const allTime = makeWindow("all", now);
++    const month = makeWindow(30, now);
++    const daily = [{ day: "2025-03-02" }, { day: "2026-08-01" }];
++
++    expect(usageChartSinceDay(allTime, daily)).toBe("2025-03-02");
++    expect(usageChartSinceDay(allTime, [])).toBe(allTime.untilDay);
++    expect(usageChartSinceDay(month, daily)).toBe(month.sinceDay);
++  });
++});
+diff --git a/packages/shared/src/usageFormat.ts b/packages/shared/src/usageFormat.ts
+index a1c10b1337e..f3b0b97c3b7 100644
+--- a/packages/shared/src/usageFormat.ts
++++ b/packages/shared/src/usageFormat.ts
+@@ -336,8 +336,22 @@ export function formatRelativeHourShort(
+   return formatDateTimeShort(hourStart, timeZone, hour12, locale);
+ }
+ 
++/** Predates every provider transcript; the server reads any file modified after the window start. */
++export const ALL_TIME_SINCE_DAY = UsageDay.make("2000-01-01");
++
++export type UsageWindowSpan = number | "all";
++
++/** All-time charts start at the first day with usage rather than the placeholder window start. */
++export function usageChartSinceDay(
++  window: Pick<UsageSummaryInput, "sinceDay" | "untilDay">,
++  daily: ReadonlyArray<{ readonly day: string }>,
++): string {
++  if (window.sinceDay !== ALL_TIME_SINCE_DAY) return window.sinceDay;
++  return daily[0]?.day ?? window.untilDay;
++}
++
+ export function makeWindow(
+-  days: number,
++  days: UsageWindowSpan,
+   now = new Date(),
+   resolution: UsageResolution = "day",
+ ): UsageSummaryInput {
+@@ -374,6 +388,14 @@ export function makeWindow(
+       untilTime: untilTime.toISOString(),
+     };
+   }
++  if (days === "all") {
++    return {
++      sinceDay: ALL_TIME_SINCE_DAY,
++      untilDay: UsageDay.make(untilDay),
++      timeZone,
++      resolution,
++    };
++  }
+   // Use calendar arithmetic in UTC; fixed millisecond subtraction crosses DST days incorrectly.
+   const [year = 0, month = 1, dayOfMonth = 1] = untilDay
+     .split("-")
+-- 
+2.56.1
+
